@@ -392,7 +392,8 @@
 
 <!-- Multi-select actiebalk -->
 <div id="selection-bar"
-     class="hidden fixed bottom-6 left-1/2 -translate-x-1/2
+     style="bottom: calc(1.5rem + var(--tabbar-h, 0px))"
+     class="hidden fixed left-1/2 -translate-x-1/2
             bg-gray-900 border border-gray-700 rounded-xl shadow-2xl shadow-black/50
             px-5 py-3 flex items-center gap-3 z-40 whitespace-nowrap">
   <span id="selection-count" class="text-sm text-white font-medium"></span>
@@ -410,7 +411,8 @@
 
 <!-- Toast (archiveren/favoriet met ongedaan maken) -->
 <div id="toast" role="status" aria-live="polite"
-     class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50
+     style="bottom: calc(1.5rem + var(--tabbar-h, 0px))"
+     class="hidden fixed left-1/2 -translate-x-1/2 z-50
             bg-gray-800 border border-gray-700 rounded-xl shadow-2xl shadow-black/50
             pl-4 pr-2 py-2 flex items-center gap-3 whitespace-nowrap text-sm">
   <span id="toast-msg" class="text-gray-200"></span>

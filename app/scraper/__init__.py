@@ -7,7 +7,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from app.models import Advertisement, AgencyPhoto, AgencyProfile, Photo, Profile, ScrapeRun
+from app.models import Advertisement, AgencyEvent, AgencyPhoto, AgencyProfile, Photo, Profile, ScrapeRun
 from app.scraper.photos import download_and_upload_photo
 from app.scraper.profile import RawProfileData
 
@@ -177,8 +177,39 @@ async def add_missing_photos(
     return len(downloaded)
 
 
-async def upsert_agency_profile(db: Session, data, run: ScrapeRun, is_listed: bool = True) -> tuple[bool, bool, int]:
+def _agency_diff(profile: AgencyProfile, data) -> list[dict]:
+    """Human-readable differences between the stored profile and a fresh scrape."""
+    def loads(s, default):
+        try:
+            return json.loads(s) if s else default
+        except Exception:
+            return default
+
+    out: list[dict] = []
+    if (profile.name or "") != (data.name or ""):
+        out.append({"field": "Naam", "old": profile.name, "new": data.name})
+    old_d, new_d = loads(profile.details, {}), data.details
+    for k in list(old_d) + [k for k in new_d if k not in old_d]:
+        if old_d.get(k) != new_d.get(k):
+            out.append({"field": k, "old": old_d.get(k), "new": new_d.get(k)})
+    old_s, new_s = loads(profile.services, {}), data.services
+    for k in list(old_s) + [k for k in new_s if k not in old_s]:
+        if old_s.get(k) != new_s.get(k):
+            out.append({"field": f"Dienst: {k}", "old": old_s.get(k), "new": new_s.get(k)})
+    old_r, new_r = loads(profile.regions, []), data.regions
+    if set(old_r) != set(new_r):
+        out.append({"field": "Regio", "old": ", ".join(old_r) or None, "new": ", ".join(new_r) or None})
+    if (profile.description or "").strip() != (data.description or "").strip():
+        out.append({"field": "Beschrijving", "old": None, "new": None})   # too long to show inline
+    return out
+
+
+async def upsert_agency_profile(db: Session, data, run: ScrapeRun, is_listed: bool = True,
+                                record_events: bool = True) -> tuple[bool, bool, int]:
     """Store one agency profile page (see app/scraper/agency.py). Returns (is_new, is_changed, photos_added).
+
+    Every observed change is also written as an AgencyEvent (timeline in tab Bureaus).
+    record_events=False for the very first import, which is the baseline, not news.
 
     Same two-phase pattern as upsert_profile: no DB connection is held while downloading photos.
     """
@@ -213,13 +244,25 @@ async def upsert_agency_profile(db: Session, data, run: ScrapeRun, is_listed: bo
         "regions": json.dumps(data.regions, ensure_ascii=False),
         "person_key": data.person_key,
     }
+    events: list[tuple[str, object]] = []   # (kind, detail)
     if is_new:
         profile = AgencyProfile(id=profile_id, site=data.site, source_url=data.source_url, first_seen=now)
         db.add(profile)
         is_changed = False
+        events.append(("new", None))
     else:
         profile = db.query(AgencyProfile).filter_by(id=profile_id).first()
         is_changed = any(getattr(profile, k) != v for k, v in new_values.items())
+        if profile.is_active is False:
+            events.append(("back", None))
+        if is_changed:
+            diff = _agency_diff(profile, data)
+            if diff:
+                events.append(("changed", diff))
+        if bool(profile.is_listed) != is_listed:
+            events.append(("listed" if is_listed else "hidden", None))
+        if downloaded:
+            events.append(("photos", {"count": len(downloaded)}))
     for k, v in new_values.items():
         setattr(profile, k, v)
     if not is_new and bool(profile.is_listed) != is_listed:
@@ -234,5 +277,11 @@ async def upsert_agency_profile(db: Session, data, run: ScrapeRun, is_listed: bo
     for i, (url, photo_data) in enumerate(downloaded):
         db.add(AgencyPhoto(profile_id=profile_id, source_url=url, position=len(existing_urls) + i, **photo_data))
     run.photos_downloaded = (run.photos_downloaded or 0) + len(downloaded)
+    if record_events:
+        for kind, detail in events:
+            db.add(AgencyEvent(
+                at=now, run_id=run.id, profile_id=profile_id, site=data.site, person_key=data.person_key,
+                name=data.name, kind=kind, detail=json.dumps(detail, ensure_ascii=False) if detail else None,
+            ))
     db.commit()
     return is_new, is_changed, len(downloaded)

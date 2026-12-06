@@ -82,6 +82,7 @@ def init_db():
     _migrate(text("ALTER TABLE scraper_settings ADD COLUMN window_12_18 INTEGER NOT NULL DEFAULT 1"))
     _migrate(text("ALTER TABLE scraper_settings ADD COLUMN window_18_24 INTEGER NOT NULL DEFAULT 1"))
     _migrate(text("ALTER TABLE scraper_settings ADD COLUMN filter_groups TEXT"))
+    _migrate(text("ALTER TABLE scraper_settings ADD COLUMN agency_interval_minutes INTEGER"))
     _migrate(text("ALTER TABLE scrape_runs ADD COLUMN run_type TEXT DEFAULT 'full'"))
     _migrate(text("ALTER TABLE scrape_runs ADD COLUMN search_config TEXT"))
     _migrate(text("ALTER TABLE scrape_runs ADD COLUMN saved_search_id TEXT"))

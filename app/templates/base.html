@@ -2,7 +2,12 @@
 <html lang="nl" class="bg-gray-950 text-gray-100 h-full">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#111827">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="RLDB">
   <title>{% block title %}RLDB{% endblock %}</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
@@ -16,76 +21,149 @@
       }
     }
   </script>
+  <style>
+    /* ── Three device layouts, strictly separated ─────────────────────────
+       phone  : < 768px                      → app bar + bottom tab bar
+       tablet : 768–1279px, or touch ≥ 1280  → side rail (iPad, both orientations)
+       desktop: ≥ 1280px with mouse/trackpad → top bar                         */
+    .dev-phone, .dev-tablet, .dev-desktop { display: none !important; }
+    :root { --tabbar-h: 0px; }
+    @media (max-width: 767.98px) {
+      .dev-phone { display: flex !important; }
+      :root { --tabbar-h: calc(3.5rem + env(safe-area-inset-bottom)); }
+    }
+    @media (min-width: 768px) and (max-width: 1279.98px), (min-width: 1280px) and (pointer: coarse) {
+      .dev-tablet { display: flex !important; }
+    }
+    @media (min-width: 1280px) and (pointer: fine), (min-width: 1280px) and (pointer: none) {
+      .dev-desktop { display: flex !important; }
+    }
+
+    body { height: 100vh; height: 100dvh; }
+    #app-main { overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
+
+    /* Shared "active" mark: soft pill behind the icon (phone tabs + tablet rail) */
+    .nav-pill { transition: background-color .15s, color .15s; }
+    [aria-current="page"] .nav-pill { background: rgb(59 130 246 / .16); color: rgb(147 197 253); }
+    [aria-current="page"] .nav-label { color: #fff; }
+
+    /* Phone: "Meer" sheet */
+    #more-sheet .sheet-panel { transform: translateY(100%); transition: transform .22s cubic-bezier(.2,.8,.2,1); }
+    #more-sheet .sheet-backdrop { opacity: 0; transition: opacity .2s; }
+    #more-sheet.open .sheet-panel { transform: none; }
+    #more-sheet.open .sheet-backdrop { opacity: 1; }
+    @media (prefers-reduced-motion: reduce) {
+      #more-sheet .sheet-panel, #more-sheet .sheet-backdrop, .nav-pill { transition: none; }
+    }
+    .tap { -webkit-tap-highlight-color: transparent; }
+  </style>
   {% block head %}{% endblock %}
 </head>
-<body class="h-screen bg-gray-950 flex flex-col overflow-hidden">
+<body class="bg-gray-950 flex flex-col overflow-hidden">
 
-  {% set path = request.url.path %}
-  <nav class="bg-gray-900 border-b border-gray-800 px-5 flex items-center gap-0 shrink-0 h-11">
+{% set path = request.url.path %}
+
+{#── Icons (24px stroke) ──#}
+{% macro ic(name, cls='w-5 h-5') -%}
+<svg class="{{ cls }} shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if name == 'grid' %}<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>
+{%- elif name == 'star' %}<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>
+{%- elif name == 'archive' %}<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 001 1h12a1 1 0 001-1V8M10 12h4"/>
+{%- elif name == 'copy' %}<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>
+{%- elif name == 'cards' %}<rect x="6.5" y="3.5" width="11" height="17" rx="2"/><path d="M3 7v10M21 7v10"/>
+{%- elif name == 'building' %}<path d="M4 20.5V5a1 1 0 011-1h9a1 1 0 011 1v15.5M15 9h4a1 1 0 011 1v10.5M2.5 20.5h19M8 8h3M8 12h3M8 16h3"/>
+{%- elif name == 'search' %}<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>
+{%- elif name == 'chat' %}<path d="M20.5 12a8.5 8.5 0 01-12.3 7.6L3.5 20.5l1-4.4A8.5 8.5 0 1120.5 12z"/>
+{%- elif name == 'eye' %}<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>
+{%- elif name == 'pulse' %}<path d="M3 12h4l2.5-6.5 5 13L17 12h4"/>
+{%- elif name == 'sliders' %}<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>
+{%- elif name == 'logout' %}<path d="M9 20H6a2 2 0 01-2-2V6a2 2 0 012-2h3M16 16l4-4-4-4M20 12H10"/>
+{%- elif name == 'more' %}<circle cx="5.5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18.5" cy="12" r="1.3" fill="currentColor"/>
+{%- elif name == 'back' %}<path d="M15 5l-7 7 7 7"/>
+{%- endif %}
+</svg>
+{%- endmacro %}
+
+{#── Navigation model (one source for all three layouts) ──#}
+{% set prof_active = path in ['/', '/archived', '/favorieten', '/duplicaten'] or path.startswith('/profile') %}
+{% set act_active = path in ['/gecontacteerd', '/bezocht'] %}
+{% set is = {
+  'profielen': path == '/' or path.startswith('/profile'),
+  'favorieten': path == '/favorieten',
+  'archief': path == '/archived',
+  'duplicaten': path == '/duplicaten',
+  'swipe': path == '/swipe',
+  'bureaus': path.startswith('/bureaus'),
+  'zoeken': path == '/zoeken',
+  'gecontacteerd': path == '/gecontacteerd',
+  'bezocht': path == '/bezocht',
+  'status': path == '/status',
+  'instellingen': path == '/settings',
+} %}
+{% set groups = [
+  [('profielen', '/', 'Profielen', 'grid'), ('favorieten', '/favorieten', 'Favorieten', 'star'),
+   ('archief', '/archived', 'Archief', 'archive'), ('duplicaten', '/duplicaten', 'Duplicaten', 'copy')],
+  [('swipe', '/swipe', 'Swipe', 'cards'), ('bureaus', '/bureaus', 'Bureaus', 'building'), ('zoeken', '/zoeken', 'Zoeken', 'search')],
+  [('gecontacteerd', '/gecontacteerd', 'Gecontacteerd', 'chat'), ('bezocht', '/bezocht', 'Bezocht', 'eye')],
+] %}
+{% set phone_tabs = [('profielen', '/', 'Profielen', 'grid'), ('swipe', '/swipe', 'Swipe', 'cards'),
+                     ('bureaus', '/bureaus', 'Bureaus', 'building'), ('zoeken', '/zoeken', 'Zoeken', 'search')] %}
+{% set in_more = is.favorieten or is.archief or is.duplicaten or act_active or is.status or is.instellingen %}
+
+{# Phone app-bar title + back target for detail pages #}
+{% set titles = {'/': 'Profielen', '/favorieten': 'Favorieten', '/archived': 'Archief', '/duplicaten': 'Duplicaten',
+                 '/swipe': 'Swipe', '/bureaus': 'Bureaus', '/zoeken': 'Zoeken', '/gecontacteerd': 'Gecontacteerd',
+                 '/bezocht': 'Bezocht', '/status': 'Status', '/settings': 'Instellingen'} %}
+{% if path.startswith('/profile/') %}{% set back_to = '/' %}{% set app_title = 'Profiel' %}
+{% elif path == '/bureaus/activiteit' %}{% set back_to = None %}{% set app_title = 'Bureaus' %}
+{% elif path.startswith('/bureaus/') %}{% set back_to = '/bureaus' %}{% set app_title = 'Bureauprofiel' %}
+{% else %}{% set back_to = None %}{% set app_title = titles.get(path, 'RLDB') %}{% endif %}
+
+  <!-- ═════════════ DESKTOP: top bar ═════════════ -->
+  <nav class="dev-desktop bg-gray-900 border-b border-gray-800 px-5 items-center shrink-0 h-11" aria-label="Hoofdmenu">
     <a href="/" class="font-bold text-white tracking-tight text-sm mr-5">RLDB</a>
 
-    <!-- Profielen dropdown -->
-    {% set prof_active = path in ['/', '/archived', '/favorieten', '/duplicaten'] or path.startswith('/profile') %}
     <div class="relative" id="nav-profielen">
-      <button class="px-3 h-11 flex items-center gap-1 text-sm border-b-2 transition
+      <button type="button" aria-haspopup="true" aria-expanded="false"
+        class="px-3 h-11 flex items-center gap-1 text-sm border-b-2 transition
         {% if prof_active %}border-blue-500 text-white{% else %}border-transparent text-gray-400 hover:text-gray-200{% endif %}">
         Profielen <span class="text-[10px] opacity-50 mt-0.5">▾</span>
       </button>
-      <div class="nav-dropdown absolute top-11 left-0 hidden bg-gray-900 border border-gray-800 rounded-xl shadow-2xl py-1.5 min-w-40 z-50">
-        <a href="/"           class="flex items-center gap-2 px-4 py-2 text-sm {% if path == '/' %}text-white{% else %}text-gray-400 hover:text-white hover:bg-gray-800{% endif %}">Alle profielen</a>
-        <a href="/favorieten" class="flex items-center gap-2 px-4 py-2 text-sm {% if path == '/favorieten' %}text-white{% else %}text-gray-400 hover:text-white hover:bg-gray-800{% endif %}">Favorieten</a>
-        <a href="/archived"   class="flex items-center gap-2 px-4 py-2 text-sm {% if path == '/archived' %}text-white{% else %}text-gray-400 hover:text-white hover:bg-gray-800{% endif %}">Archief</a>
-        <a href="/duplicaten" class="flex items-center gap-2 px-4 py-2 text-sm {% if path == '/duplicaten' %}text-white{% else %}text-gray-400 hover:text-white hover:bg-gray-800{% endif %}">Duplicaten</a>
+      <div class="nav-dropdown absolute top-11 left-0 hidden bg-gray-900 border border-gray-800 rounded-xl shadow-2xl py-1.5 min-w-44 z-50">
+        {% for key, href, label, icon in groups[0] %}
+        <a href="{{ href }}" class="flex items-center gap-2.5 px-4 py-2 text-sm {% if is[key] and not path.startswith('/profile') %}text-white{% else %}text-gray-400 hover:text-white hover:bg-gray-800{% endif %}">{{ ic(icon, 'w-4 h-4 opacity-70') }}{{ 'Alle profielen' if key == 'profielen' else label }}</a>
+        {% endfor %}
       </div>
     </div>
 
-    <!-- Activiteit dropdown -->
-    {% set act_active = path in ['/gecontacteerd', '/bezocht'] %}
     <div class="relative" id="nav-activiteit">
-      <button class="px-3 h-11 flex items-center gap-1 text-sm border-b-2 transition
+      <button type="button" aria-haspopup="true" aria-expanded="false"
+        class="px-3 h-11 flex items-center gap-1 text-sm border-b-2 transition
         {% if act_active %}border-blue-500 text-white{% else %}border-transparent text-gray-400 hover:text-gray-200{% endif %}">
         Activiteit <span class="text-[10px] opacity-50 mt-0.5">▾</span>
       </button>
-      <div class="nav-dropdown absolute top-11 left-0 hidden bg-gray-900 border border-gray-800 rounded-xl shadow-2xl py-1.5 min-w-36 z-50">
-        <a href="/gecontacteerd" class="flex items-center gap-2 px-4 py-2 text-sm {% if path == '/gecontacteerd' %}text-white{% else %}text-gray-400 hover:text-white hover:bg-gray-800{% endif %}">Gecontacteerd</a>
-        <a href="/bezocht"       class="flex items-center gap-2 px-4 py-2 text-sm {% if path == '/bezocht' %}text-white{% else %}text-gray-400 hover:text-white hover:bg-gray-800{% endif %}">Bezocht</a>
+      <div class="nav-dropdown absolute top-11 left-0 hidden bg-gray-900 border border-gray-800 rounded-xl shadow-2xl py-1.5 min-w-44 z-50">
+        {% for key, href, label, icon in groups[2] %}
+        <a href="{{ href }}" class="flex items-center gap-2.5 px-4 py-2 text-sm {% if is[key] %}text-white{% else %}text-gray-400 hover:text-white hover:bg-gray-800{% endif %}">{{ ic(icon, 'w-4 h-4 opacity-70') }}{{ label }}</a>
+        {% endfor %}
       </div>
     </div>
 
-    <a href="/swipe" class="px-3 h-11 flex items-center text-sm transition border-b-2
-       {% if path == '/swipe' %}border-purple-500 text-white{% else %}border-transparent text-gray-400 hover:text-gray-200{% endif %}">
-      Swipe
+    {% for key, href, label, icon in groups[1] + [('status', '/status', 'Status', 'pulse'), ('instellingen', '/settings', 'Instellingen', 'sliders')] %}
+    <a href="{{ href }}" {% if is[key] %}aria-current="page"{% endif %}
+       class="px-3 h-11 flex items-center gap-1.5 text-sm transition border-b-2
+       {% if is[key] %}{{ 'border-purple-500' if key == 'swipe' else 'border-blue-500' }} text-white{% else %}border-transparent text-gray-400 hover:text-gray-200{% endif %}">
+      {{ label }}
+      {% if key == 'status' %}<span data-scraper-dot class="hidden w-2 h-2 rounded-full bg-green-400 animate-pulse shrink-0" title="Scraper is bezig"></span>{% endif %}
     </a>
-
-    <a href="/bureaus" class="px-3 h-11 flex items-center text-sm transition border-b-2
-       {% if path.startswith('/bureaus') %}border-blue-500 text-white{% else %}border-transparent text-gray-400 hover:text-gray-200{% endif %}">
-      Bureaus
-    </a>
-
-    <a href="/zoeken" class="px-3 h-11 flex items-center text-sm transition border-b-2
-       {% if path == '/zoeken' %}border-blue-500 text-white{% else %}border-transparent text-gray-400 hover:text-gray-200{% endif %}">
-      Zoeken
-    </a>
-
-    <a href="/status" class="px-3 h-11 flex items-center gap-1.5 text-sm transition border-b-2
-       {% if path == '/status' %}border-blue-500 text-white{% else %}border-transparent text-gray-400 hover:text-gray-200{% endif %}">
-      Status
-      <span id="scraper-badge" class="hidden w-2 h-2 rounded-full bg-green-400 animate-pulse shrink-0"></span>
-    </a>
-
-    <a href="/settings" class="px-3 h-11 flex items-center text-sm transition border-b-2
-       {% if path == '/settings' %}border-blue-500 text-white{% else %}border-transparent text-gray-400 hover:text-gray-200{% endif %}">
-      Instellingen
-    </a>
+    {% endfor %}
 
     <div class="ml-auto flex items-center gap-3">
       {% if git_commit == "dev" %}
       <span class="text-gray-700 text-xs font-mono" title="Lokale/onbekende build">dev</span>
       {% else %}
       <a href="https://github.com/gwillaert1983/rldb/commit/{{ git_commit }}" target="_blank" rel="noopener"
-         class="text-gray-700 hover:text-gray-400 text-xs font-mono transition" title="Bekijk commit op GitHub">
-        {{ git_commit[:7] }}
-      </a>
+         class="text-gray-700 hover:text-gray-400 text-xs font-mono transition" title="Bekijk commit op GitHub">{{ git_commit[:7] }}</a>
       {% endif %}
       <form method="post" action="/logout">
         <button class="text-gray-600 hover:text-gray-300 text-xs transition px-2 py-1">Uitloggen</button>
@@ -93,31 +171,182 @@
     </div>
   </nav>
 
-  <main class="flex-1 overflow-y-auto p-5">
-    {% block content %}{% endblock %}
-  </main>
+  <!-- ═════════════ PHONE: app bar ═════════════ -->
+  <header class="dev-phone shrink-0 items-center gap-1 bg-gray-900/95 border-b border-gray-800 px-2"
+          style="padding-top: env(safe-area-inset-top); min-height: calc(3rem + env(safe-area-inset-top));">
+    {% if back_to %}
+    <a href="{{ back_to }}" data-back class="tap w-10 h-10 -ml-0.5 flex items-center justify-center rounded-full text-gray-300 active:bg-gray-800" aria-label="Terug">{{ ic('back', 'w-6 h-6') }}</a>
+    {% else %}
+    <span class="w-10 h-10 flex items-center justify-center text-[11px] font-bold tracking-tight text-gray-500">RLDB</span>
+    {% endif %}
+    <h1 class="flex-1 min-w-0 truncate text-[15px] font-semibold text-white">{{ app_title }}</h1>
+    <a href="/status" data-scraper-dot class="hidden tap items-center gap-1.5 px-2.5 h-8 rounded-full bg-green-500/10 text-green-300 text-xs mr-1" aria-label="Scraper is bezig">
+      <span class="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse"></span>Scrapen
+    </a>
+  </header>
+
+  <div class="flex-1 flex min-h-0">
+
+    <!-- ═════════════ TABLET: side rail ═════════════ -->
+    <nav class="dev-tablet w-[88px] shrink-0 flex-col items-stretch bg-gray-900 border-r border-gray-800 overflow-y-auto"
+         style="padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); padding-left: env(safe-area-inset-left);"
+         aria-label="Hoofdmenu">
+      <a href="/" class="h-12 flex items-center justify-center text-xs font-bold tracking-tight text-white shrink-0">RLDB</a>
+      {% for group in groups %}
+      {% if not loop.first %}<div class="mx-4 my-1.5 border-t border-gray-800"></div>{% endif %}
+      {% for key, href, label, icon in group %}
+      <a href="{{ href }}" {% if is[key] %}aria-current="page"{% endif %}
+         class="tap group flex flex-col items-center gap-0.5 py-1.5 text-gray-400 hover:text-gray-200">
+        <span class="nav-pill w-12 h-8 rounded-full flex items-center justify-center group-hover:bg-gray-800">{{ ic(icon) }}</span>
+        <span class="nav-label text-[10px] leading-tight max-w-full px-0.5 truncate">{{ label }}</span>
+      </a>
+      {% endfor %}
+      {% endfor %}
+
+      <div class="mt-auto pt-2 border-t border-gray-800">
+        {% for key, href, label, icon in [('status', '/status', 'Status', 'pulse'), ('instellingen', '/settings', 'Instellingen', 'sliders')] %}
+        <a href="{{ href }}" {% if is[key] %}aria-current="page"{% endif %}
+           class="tap group relative flex flex-col items-center gap-0.5 py-1.5 text-gray-400 hover:text-gray-200">
+          <span class="nav-pill relative w-12 h-8 rounded-full flex items-center justify-center group-hover:bg-gray-800">
+            {{ ic(icon) }}
+            {% if key == 'status' %}<span data-scraper-dot class="hidden absolute top-1 right-2.5 w-2 h-2 rounded-full bg-green-400 ring-2 ring-gray-900 animate-pulse"></span>{% endif %}
+          </span>
+          <span class="nav-label text-[10px] leading-tight">{{ label }}</span>
+        </a>
+        {% endfor %}
+        <form method="post" action="/logout">
+          <button class="tap w-full flex flex-col items-center gap-0.5 py-1.5 text-gray-500 hover:text-gray-300">
+            <span class="w-12 h-8 rounded-full flex items-center justify-center">{{ ic('logout') }}</span>
+            <span class="text-[10px] leading-tight">Uitloggen</span>
+          </button>
+        </form>
+        <div class="text-center text-[9px] font-mono text-gray-700 pb-2">{{ 'dev' if git_commit == 'dev' else git_commit[:7] }}</div>
+      </div>
+    </nav>
+
+    <main id="app-main" class="relative flex-1 min-w-0 overflow-y-auto p-3 md:p-5">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  <!-- ═════════════ PHONE: bottom tab bar ═════════════ -->
+  <nav class="dev-phone shrink-0 items-stretch bg-gray-900/95 border-t border-gray-800"
+       style="height: var(--tabbar-h); padding-bottom: env(safe-area-inset-bottom);" aria-label="Hoofdmenu">
+    {% for key, href, label, icon in phone_tabs %}
+    <a href="{{ href }}" {% if is[key] %}aria-current="page"{% endif %}
+       class="tap flex-1 flex flex-col items-center justify-center gap-0.5 text-gray-400 active:text-white">
+      <span class="nav-pill w-14 h-7 rounded-full flex items-center justify-center">{{ ic(icon, 'w-[22px] h-[22px]') }}</span>
+      <span class="nav-label text-[10px] leading-none">{{ label }}</span>
+    </a>
+    {% endfor %}
+    <button type="button" id="more-btn" {% if in_more %}aria-current="page"{% endif %} aria-haspopup="dialog" aria-controls="more-sheet"
+            class="tap flex-1 flex flex-col items-center justify-center gap-0.5 text-gray-400 active:text-white">
+      <span class="nav-pill relative w-14 h-7 rounded-full flex items-center justify-center">
+        {{ ic('more', 'w-[22px] h-[22px]') }}
+        <span data-scraper-dot class="hidden absolute top-0.5 right-3 w-2 h-2 rounded-full bg-green-400 ring-2 ring-gray-900"></span>
+      </span>
+      <span class="nav-label text-[10px] leading-none">Meer</span>
+    </button>
+  </nav>
+
+  <!-- Phone: "Meer" sheet -->
+  <div id="more-sheet" class="fixed inset-0 z-[60] hidden" role="dialog" aria-modal="true" aria-label="Meer">
+    <div class="sheet-backdrop absolute inset-0 bg-black/60" data-close></div>
+    <div class="sheet-panel absolute inset-x-0 bottom-0 bg-gray-900 border-t border-gray-800 rounded-t-2xl max-h-[85vh] overflow-y-auto"
+         style="padding-bottom: calc(env(safe-area-inset-bottom) + .75rem);">
+      <div class="flex justify-center pt-2 pb-1"><span class="w-9 h-1 rounded-full bg-gray-700"></span></div>
+      {% set sheet = [
+        ('Profielen', [('favorieten', '/favorieten', 'Favorieten', 'star'), ('archief', '/archived', 'Archief', 'archive'), ('duplicaten', '/duplicaten', 'Duplicaten', 'copy')]),
+        ('Activiteit', groups[2]),
+        ('App', [('status', '/status', 'Status', 'pulse'), ('instellingen', '/settings', 'Instellingen', 'sliders')]),
+      ] %}
+      {% for heading, items in sheet %}
+      <div class="px-4 pt-3">
+        <h2 class="text-xs text-gray-500 mb-1.5 px-1">{{ heading }}</h2>
+        <div class="bg-gray-800/50 rounded-xl overflow-hidden divide-y divide-gray-800">
+          {% for key, href, label, icon in items %}
+          <a href="{{ href }}" {% if is[key] %}aria-current="page"{% endif %}
+             class="tap flex items-center gap-3 px-3.5 h-12 text-[15px] active:bg-gray-800 {{ 'text-blue-300' if is[key] else 'text-gray-200' }}">
+            <span class="{{ 'text-blue-300' if is[key] else 'text-gray-400' }}">{{ ic(icon) }}</span>
+            <span class="flex-1">{{ label }}</span>
+            {% if key == 'status' %}<span data-scraper-dot class="hidden items-center gap-1.5 text-xs text-green-300"><span class="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse"></span>bezig</span>{% endif %}
+          </a>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+      <div class="px-4 pt-4 flex items-center gap-3">
+        <form method="post" action="/logout" class="flex-1">
+          <button class="tap w-full h-11 rounded-xl border border-gray-800 text-sm text-gray-400 active:bg-gray-800 flex items-center justify-center gap-2">{{ ic('logout', 'w-4 h-4') }}Uitloggen</button>
+        </form>
+        <span class="text-[11px] font-mono text-gray-700">{{ 'dev' if git_commit == 'dev' else git_commit[:7] }}</span>
+      </div>
+    </div>
+  </div>
 
   <script>
-  // Nav dropdowns — click-toggle voor touch
+  // Desktop dropdowns — click-toggle
   (function() {
-    document.querySelectorAll('[id^="nav-"]').forEach(el => {
+    document.querySelectorAll('#nav-profielen, #nav-activiteit').forEach(el => {
       const btn  = el.querySelector('button');
       const menu = el.querySelector('.nav-dropdown');
-      if (!btn || !menu) return;
-      btn.addEventListener('click', e => { e.stopPropagation(); menu.classList.toggle('hidden'); });
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        document.querySelectorAll('.nav-dropdown').forEach(m => { if (m !== menu) m.classList.add('hidden'); });
+        const open = menu.classList.toggle('hidden') === false;
+        btn.setAttribute('aria-expanded', open);
+      });
     });
-    document.addEventListener('click', () => {
-      document.querySelectorAll('.nav-dropdown').forEach(m => m.classList.add('hidden'));
+    const closeAll = () => document.querySelectorAll('.nav-dropdown').forEach(m => {
+      m.classList.add('hidden'); m.parentElement.querySelector('button').setAttribute('aria-expanded', 'false');
     });
+    document.addEventListener('click', closeAll);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAll(); });
   })();
 
+  // Phone: "Meer" sheet
+  (function() {
+    const sheet = document.getElementById('more-sheet');
+    const btn = document.getElementById('more-btn');
+    function open() {
+      sheet.classList.remove('hidden');
+      requestAnimationFrame(() => requestAnimationFrame(() => sheet.classList.add('open')));
+      btn.setAttribute('aria-expanded', 'true');
+    }
+    function close() {
+      if (sheet.classList.contains('hidden')) return;
+      sheet.classList.remove('open');
+      btn.setAttribute('aria-expanded', 'false');
+      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      setTimeout(() => sheet.classList.add('hidden'), reduce ? 0 : 220);
+    }
+    btn.addEventListener('click', open);
+    sheet.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', close));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+    matchMedia('(min-width: 768px)').addEventListener('change', e => { if (e.matches) close(); });
+    window.addEventListener('pageshow', () => { sheet.classList.remove('open'); sheet.classList.add('hidden'); });
+  })();
+
+  // Phone app bar: back keeps the list state when we came from inside the app
+  document.querySelectorAll('[data-back]').forEach(a => a.addEventListener('click', e => {
+    try {
+      if (new URL(document.referrer).origin === location.origin && history.length > 1) {
+        e.preventDefault(); history.back();
+      }
+    } catch (_) {}
+  }));
+
+  // Scraper-indicator (all layouts)
   (function () {
     function refreshBadge() {
       fetch('/status/data')
         .then(r => r.ok ? r.json() : null)
         .then(d => {
-          const b = document.getElementById('scraper-badge');
-          if (b && d) b.classList.toggle('hidden', !d.is_running);
+          if (!d) return;
+          document.querySelectorAll('[data-scraper-dot]').forEach(el => {
+            el.classList.toggle('hidden', !d.is_running);
+            if (el.classList.contains('items-center')) el.classList.toggle('flex', !!d.is_running);
+          });
         })
         .catch(() => {});
     }

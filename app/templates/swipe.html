@@ -4,10 +4,10 @@
 
 <style>
 /* Swipe-pagina vult de beschikbare hoogte */
-#swipe-root { height: calc(100vh - 44px - 2.5rem); display: flex; flex-direction: column; margin: -1.25rem; }
+#swipe-root { position: absolute; inset: 0; display: flex; flex-direction: column; }
 #swipe-card { flex: 1; overflow-y: auto; overflow-x: hidden; position: relative; scroll-behavior: smooth; }
 #swipe-card.swiping { overflow-y: hidden; }
-#swipe-photo-area { position: relative; flex-shrink: 0; height: 65vh; min-height: 320px; }
+#swipe-photo-area { position: relative; flex-shrink: 0; height: 65vh; height: 65dvh; min-height: 320px; }
 #swipe-photo-area img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .swipe-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity 0.1s; }
 #overlay-left  { background: rgba(251,146,60,0.55); }
@@ -19,7 +19,7 @@
 
   <!-- Topbar -->
   <div class="flex items-center justify-between px-4 py-2.5 shrink-0 border-b border-gray-800 bg-gray-950">
-    <a href="/" class="text-gray-500 hover:text-gray-300 text-sm transition">← Terug</a>
+    <a href="/" class="hidden md:inline text-gray-500 hover:text-gray-300 text-sm transition">← Terug</a><span class="md:hidden"></span>
     <span id="swipe-counter" class="text-xs text-gray-500 font-mono"></span>
     <div class="flex gap-2">
       <button onclick="doAction('archive')"

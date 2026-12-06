@@ -69,6 +69,14 @@
         <p class="text-xs text-gray-600 mt-1">Laat leeg om de .env standaard te gebruiken ({{ env_interval }} min). Wijziging is direct van kracht, zonder herstart.</p>
       </div>
       <div>
+        <label for="agency_interval" class="text-xs text-gray-500 mb-1 block">Interval bureausites (minuten)</label>
+        <input type="number" id="agency_interval" name="agency_interval" min="15" step="5"
+          value="{{ s.agency_interval_minutes if s and s.agency_interval_minutes else '' }}"
+          placeholder="Standaard: {{ agency_default }} min"
+          class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-blue-500">
+        <p class="text-xs text-gray-600 mt-1">Hoe vaak de 4 bureausites (tab Bureaus) gecontroleerd worden. Minimum 15 min, leeg = {{ agency_default }} min. Een run duurt ongeveer een minuut.</p>
+      </div>
+      <div>
         <label class="text-xs text-gray-500 mb-2 block">Actieve tijdvensters</label>
         <div class="grid grid-cols-2 gap-2">
           {% set windows = [

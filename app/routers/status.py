@@ -4,7 +4,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.dependencies import get_db, require_login
@@ -48,7 +48,10 @@ def _group_runs_by_day(runs: list) -> list[dict]:
 
 def _compute_heatmap(db) -> dict:
     tz = pytz.timezone("Europe/Brussels")
-    runs = db.query(ScrapeRun).filter(ScrapeRun.status == ScrapeStatus.completed).all()
+    runs = (db.query(ScrapeRun)
+            .filter(ScrapeRun.status == ScrapeStatus.completed)
+            .filter(or_(ScrapeRun.run_type.is_(None), ScrapeRun.run_type != "agency"))   # bureaus have their own
+            .all())
     grid = [[0] * 7 for _ in range(4)]  # [slot 0-3][weekday 0-6]
     for r in runs:
         dt = r.started_at

@@ -52,7 +52,7 @@ def start_scheduler():
     from datetime import timedelta
     _scheduler.add_job(
         run_agency_job,
-        trigger=IntervalTrigger(minutes=AGENCY_INTERVAL_MINUTES),
+        trigger=IntervalTrigger(minutes=get_agency_interval()),
         id="agency_job",
         replace_existing=True,
         next_run_time=datetime.now() + timedelta(minutes=1),  # fill the tab soon after a deploy
@@ -64,6 +64,30 @@ def start_scheduler():
 def reschedule_interval(minutes: int):
     _scheduler.reschedule_job("scrape_job", trigger=IntervalTrigger(minutes=minutes))
     logger.info("Scrape interval aangepast naar %d minuten", minutes)
+
+
+def get_agency_interval() -> int:
+    """Agency interval from the settings page, else AGENCY_INTERVAL_MINUTES."""
+    from app.models import ScraperSettings
+    try:
+        db = SessionLocal()
+        try:
+            s = db.query(ScraperSettings).filter_by(id="settings").first()
+            return (s.agency_interval_minutes if s and s.agency_interval_minutes else AGENCY_INTERVAL_MINUTES)
+        finally:
+            db.close()
+    except Exception:
+        return AGENCY_INTERVAL_MINUTES
+
+
+def reschedule_agency_interval(minutes: int):
+    _scheduler.reschedule_job("agency_job", trigger=IntervalTrigger(minutes=minutes))
+    logger.info("Bureau-interval aangepast naar %d minuten", minutes)
+
+
+def get_agency_next_run() -> datetime | None:
+    job = _scheduler.get_job("agency_job")
+    return job.next_run_time if job else None
 
 
 def shutdown_scheduler():
@@ -538,7 +562,8 @@ def run_agency_job():
 
 
 async def _async_agency_job():
-    from app.models import AgencyProfile, ScrapeRun, ScrapeStatus
+    import json as _json
+    from app.models import AgencyEvent, AgencyProfile, ScrapeRun, ScrapeStatus
     from app.scraper import upsert_agency_profile
     from app.scraper.agency import SITES, find_hidden_profiles, list_profile_urls, new_client, scrape_agency_profile
 
@@ -548,6 +573,8 @@ async def _async_agency_job():
     db.commit()
     run_id = run.id
     errors: list[str] = []
+    # The very first import is the starting set, not news: no timeline events for it.
+    record_events = db.query(AgencyProfile.id).first() is not None
 
     def _recover(current_db, error: Exception):
         try:
@@ -590,7 +617,8 @@ async def _async_agency_job():
                         if not data.name and not data.details:
                             run.profiles_skipped = (run.profiles_skipped or 0) + 1
                             continue
-                        is_new, is_changed, _ = await upsert_agency_profile(db, data, run, is_listed=listed)
+                        is_new, is_changed, _ = await upsert_agency_profile(db, data, run, is_listed=listed,
+                                                                       record_events=record_events)
                         if is_new:
                             run.profiles_new = (run.profiles_new or 0) + 1
                         elif is_changed:
@@ -612,6 +640,8 @@ async def _async_agency_job():
                     for p in gone:
                         p.is_active = False
                         logger.info("Bureauprofiel offline: %s (%s)", p.name, p.source_url)
+                        db.add(AgencyEvent(at=datetime.utcnow(), run_id=run_id, profile_id=p.id, site=p.site,
+                                           person_key=p.person_key, name=p.name, kind="offline"))
                     db.commit()
 
         run.status = ScrapeStatus.completed

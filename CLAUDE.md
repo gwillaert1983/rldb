@@ -29,7 +29,8 @@ Privé dashboard dat redlights.be scrapet en profielen opslaat.
 - Foto's: `/fileprofielafbeelding.asp?PropID=N`, geserveerd als `text/html` → type wordt uit de bytes gesnift (`_sniff_image_type` in photos.py).
 - **Bundelen**: dezelfde dame staat vaak op 2 sites met licht andere naam (Lyna/Lina). `person_key` = lengte-gewicht-cup groepeert ze (leeftijd bewust niet). Foto's zijn per site verschillend → niet ontdubbelen.
 - **Verborgen profielen**: `sitemap.xml` bevat profielpagina's die niet in het overzicht staan → `is_listed=False`. `is_active=False` = pagina weg. Hergebruikte URL met andere person_key → oud profiel bewaard met `#vervangen-…`-suffix.
-- Job `run_agency_job` elk uur (+1 min na start), eigen lock, los van de redlights-scrape. ScrapeRun `run_type="agency"`.
+- Job `run_agency_job` standaard elk uur (+1 min na start), eigen lock, los van de redlights-scrape. ScrapeRun `run_type="agency"`. Interval instelbaar op `/settings` (`ScraperSettings.agency_interval_minutes`, min 15; `get_agency_interval()` / `reschedule_agency_interval()` — enkel herplannen als de waarde wijzigt, want dat herstart de teller).
+- **Activiteit** (`/bureaus/activiteit`): `AgencyEvent`-log (new / back / changed / photos / listed / hidden / offline), geschreven in `upsert_agency_profile` (diff via `_agency_diff`) en bij offline-markering in de job. De allereerste import schrijft géén events (baseline). Pagina toont tellers per periode, heatmap (dagdeel × weekdag, zoals op /status) en tijdlijn per dag; events van dezelfde persoon/soort in één run worden samengevoegd. De heatmap op `/status` telt bureau-runs niet mee.
 
 ## Lokaal draaien
 
@@ -41,7 +42,11 @@ App draait op `localhost:8000`.
 
 ## UI-architectuur
 
-- **Layout**: Topnavbar (active link via `request.url.path`) + scraper-badge (groen pulserende dot via 15s polling)
+- **Layout — 3 gescheiden toestellen** (`base.html`, CSS-klassen `.dev-phone` / `.dev-tablet` / `.dev-desktop`, puur media queries op breedte + `pointer`):
+  - **Telefoon** (<768px): app-bar (titel, terugknop op detailpagina's) + onderste tabbalk (Profielen, Swipe, Bureaus, Zoeken, Meer → bottom sheet met de rest). `--tabbar-h` CSS-var: fixed onderbalken (selectiebalk, toast) gebruiken `bottom: calc(1.5rem + var(--tabbar-h))`.
+  - **iPad** (768–1279px, of touch ≥1280): zijrail met icoon + label.
+  - **PC** (≥1280px met muis): topbalk met dropdowns.
+  - Eén navigatiemodel (`groups`, `is`) voedt alle drie. Scraper-indicator = elk element met `data-scraper-dot` (15s polling). Body = `100dvh`; `<main id="app-main">` is de scrollcontainer (`relative`, swipe-pagina vult hem via `absolute inset-0`).
 - **Dashboard**: Links een vaste sidebar (filters altijd zichtbaar, 208px), rechts het profiel-grid/lijst
 - **Filters**: Dynamische dropdowns — alleen waarden die effectief in DB bestaan. Provincie filter via `PROVINCE_CITIES` in `dashboard.py` (volledige Belgische gemeentelijst). Persistentie via localStorage + auto-redirect op kale `/`
 - **Lijstpositie**: `<main>` is de scrollcontainer (niet window), dus de browser herstelt niets zelf. Dashboard bewaart `{url, pages, scroll, ids, lastId}` in sessionStorage (`rldb:list`) en herstelt via `/profiles/more?page=2&pages=N`. Detailpagina gebruikt `ids` voor vorige/volgende en logt archiveer/fav-acties in `rldb:changes`. Grid-kaart en lijstrij delen `data-card="<id>"` (geen `id=`). Niet terug `location.reload()` op `pageshow` zetten.

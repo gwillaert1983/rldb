@@ -169,6 +169,7 @@ class ScraperSettings(Base):
     window_12_18            = Column(Integer, nullable=False, server_default="1")
     window_18_24            = Column(Integer, nullable=False, server_default="1")
     filter_groups           = Column(Text, nullable=True)  # JSON array van filtergroepen
+    agency_interval_minutes = Column(Integer, nullable=True)  # bureausites; None = standaard (60)
 
 
 # ── Bureausites (escortlust, escortsensueel, escortbellen, escort-dreamteam) ──
@@ -219,3 +220,24 @@ class AgencyPhoto(Base):
     height           = Column(Integer)
 
     profile = relationship("AgencyProfile", back_populates="photos")
+
+
+class AgencyEvent(Base):
+    """What changed on the agency sites, one row per observation (tab Bureaus → Activiteit).
+
+    kind: new | back (online again) | offline | changed | photos | listed (back on the
+    overview) | hidden (only reachable via sitemap). `detail` is JSON: for "changed" a
+    list of {"field", "old", "new"}, for "photos" {"count": n}.
+    Name/site/person_key are copied so the timeline still reads well after a profile is gone.
+    """
+    __tablename__ = "agency_events"
+
+    id         = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    at         = Column(DateTime, default=datetime.utcnow, index=True)
+    run_id     = Column(String(36), nullable=True, index=True)
+    profile_id = Column(String(36), ForeignKey("agency_profiles.id", ondelete="CASCADE"), nullable=True, index=True)
+    site       = Column(String(32), index=True)
+    person_key = Column(String(64), nullable=True)
+    name       = Column(String(255))
+    kind       = Column(String(16), nullable=False, index=True)
+    detail     = Column(Text, nullable=True)

@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}Bureaus · activiteit — RLDB{% endblock %}
+{% block content %}
+{% set site_tone = {
+  'escortlust':     'text-rose-300 border-rose-800/60 bg-rose-950/40',
+  'escortsensueel': 'text-amber-300 border-amber-800/60 bg-amber-950/40',
+  'escortbellen':   'text-sky-300 border-sky-800/60 bg-sky-950/40',
+  'dreamteam':      'text-violet-300 border-violet-800/60 bg-violet-950/40',
+} %}
+{% set kind_dot = {'new': 'bg-green-400', 'back': 'bg-teal-400', 'changed': 'bg-blue-400', 'photos': 'bg-violet-400',
+                   'listed': 'bg-sky-400', 'hidden': 'bg-amber-400', 'offline': 'bg-gray-500'} %}
+{% macro qs() -%}
+  {%- set p = {'dagen': dagen, 'soort': soort, 'site': site} -%}
+  {%- set _ = p.update(kwargs) -%}
+  ?{% for k, v in p.items() if v %}{{ k }}={{ v | urlencode }}{% if not loop.last %}&{% endif %}{% endfor %}
+{%- endmacro %}
+{% macro val(v) %}{% if v is none %}<span class="text-gray-600">leeg</span>{% else %}{{ v }}{% endif %}{% endmacro %}
+
+{% set active = 'activiteit' %}{% include "_agency_tabs.html" %}
+
+<!-- Kop: planning + periode -->
+<div class="flex flex-wrap items-center gap-x-4 gap-y-3 mb-4">
+  <p class="text-sm text-gray-400">
+    Controle elke <a href="/settings#agency_interval" class="text-gray-200 underline decoration-gray-700 hover:decoration-gray-400">{{ interval }} min</a>
+    {% if is_running %}<span class="text-green-300"> · nu bezig</span>
+    {% elif next_run %}<span class="text-gray-500"> · volgende om {{ next_run }}</span>{% endif %}
+    {% if last_run %}<span class="text-gray-500"> · laatst {{ last_run.started_at | to_local('%d/%m %H:%M') }}</span>{% endif %}
+  </p>
+  <div class="ml-auto flex rounded-lg border border-gray-800 overflow-hidden text-sm" role="group" aria-label="Periode">
+    {% for d, label in periods.items() %}
+    <a href="/bureaus/activiteit{{ qs(dagen=d) }}"
+       class="px-3 py-1.5 transition {{ 'bg-gray-800 text-white' if dagen == d else 'text-gray-400 hover:text-white' }} {{ 'border-l border-gray-800' if not loop.first }}">{{ label }}</a>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Tellers per soort (klik = filter) -->
+<div class="flex gap-2 overflow-x-auto -mx-3 px-3 pb-1 mb-4 sm:mx-0 sm:px-0 sm:grid sm:grid-cols-4 xl:grid-cols-7 sm:overflow-visible">
+  {% for k, (label, tone) in kinds.items() %}
+  {% set on = soort == k %}
+  <a href="/bureaus/activiteit{{ qs(soort='' if on else k) }}" {% if on %}aria-current="true"{% endif %}
+     class="shrink-0 min-w-[7.5rem] sm:min-w-0 rounded-xl border px-3 py-2 sm:px-3.5 sm:py-3 transition {{ tone if on else 'border-gray-800 bg-gray-900 hover:border-gray-600' }}">
+    <div class="text-xl sm:text-2xl font-semibold tabular-nums {{ 'text-white' if counts[k] else 'text-gray-600' }}">{{ counts[k] }}</div>
+    <div class="text-xs mt-0.5 flex items-center gap-1.5 whitespace-nowrap {{ '' if on else 'text-gray-400' }}"><span class="w-1.5 h-1.5 rounded-full {{ kind_dot[k] }}"></span>{{ label }}</div>
+  </a>
+  {% endfor %}
+</div>
+
+<div class="flex gap-1.5 overflow-x-auto -mx-3 px-3 pb-1 mb-5 sm:mx-0 sm:px-0 sm:flex-wrap" role="group" aria-label="Site">
+  <a href="/bureaus/activiteit{{ qs(site='') }}"
+     class="shrink-0 px-2.5 py-1 rounded-full border text-xs transition {{ 'border-gray-500 text-white' if not site else 'border-gray-800 text-gray-400 hover:text-white' }}">Alle sites</a>
+  {% for s in site_order %}
+  <a href="/bureaus/activiteit{{ qs(site=s) }}"
+     class="shrink-0 px-2.5 py-1 rounded-full border text-xs transition {{ site_tone[s] if site == s else 'border-gray-800 text-gray-400 hover:text-white' }}">{{ sites[s][0] }}</a>
+  {% endfor %}
+</div>
+
+<div class="flex flex-col lg:flex-row gap-6 lg:items-start">
+
+  <!-- Tijdlijn -->
+  <section class="flex-1 min-w-0" aria-label="Tijdlijn">
+    {% if soort or site %}
+    <div class="mb-3 text-sm text-gray-400">
+      Gefilterd op {% if soort %}<span class="text-gray-200">{{ kinds[soort][0] | lower }}</span>{% endif %}{% if soort and site %} op {% endif %}{% if site %}<span class="text-gray-200">{{ sites[site][0] }}</span>{% endif %}
+      · <a href="/bureaus/activiteit{{ qs(soort='', site='') }}" class="text-blue-400 hover:text-blue-300">wis filter</a>
+    </div>
+    {% endif %}
+
+    {% for day in timeline %}
+    <div class="mb-6">
+      <h2 class="sticky top-0 z-10 -mx-1 px-1 py-1.5 bg-gray-950/95 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+        <span class="font-medium text-gray-200">{{ day.label or day.date.strftime('%d/%m/%Y') }}</span>
+        {% if day.label %}<span class="text-xs text-gray-600">{{ day.date.strftime('%d/%m') }}</span>{% endif %}
+        <span class="flex flex-wrap gap-x-2.5 text-xs text-gray-500">
+          {% for k, n in day.summary.items() if n %}<span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full {{ kind_dot[k] }}"></span>{% if k == 'photos' %}{{ n }} nieuwe foto{{ "'s" if n != 1 }}{% else %}{{ n }} {{ kinds[k][0] | lower }}{% endif %}</span>{% endfor %}
+        </span>
+      </h2>
+      <ol class="mt-1 border-l border-gray-800 ml-[3.25rem]">
+        {% for it in day['items'] %}
+        {% set person = it.person %}
+        <li class="relative pl-4 py-2.5 group">
+          <span class="absolute -left-[3.25rem] top-3 w-10 text-right text-xs tabular-nums text-gray-500">{{ it.at | to_local('%H:%M') }}</span>
+          <span class="absolute -left-[5px] top-[1.05rem] w-2.5 h-2.5 rounded-full ring-4 ring-gray-950 {{ kind_dot[it.kind] }}"></span>
+          <div class="flex gap-3">
+            {% if person %}
+            <a href="/bureaus/{{ person.key }}" class="shrink-0 w-11 h-14 rounded-md overflow-hidden bg-gray-800 {{ 'opacity-50' if it.kind == 'offline' }}" aria-hidden="true" tabindex="-1">
+              {% if person.cover %}<img src="{{ person.cover }}" alt="" loading="lazy" class="w-full h-full object-cover">{% endif %}
+            </a>
+            {% endif %}
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                {% if person %}
+                <a href="/bureaus/{{ person.key }}" class="font-medium text-white hover:underline">{{ it.names | join(' / ') }}</a>
+                {% else %}
+                <span class="font-medium text-gray-300">{{ it.names | join(' / ') }}</span>
+                {% endif %}
+                <span class="px-1.5 py-px rounded border text-[11px] {{ kinds[it.kind][1] }}">
+                  {%- if it.kind == 'photos' %}+{{ it.photos }} foto{{ "'s" if it.photos != 1 }}{% else %}{{ kinds[it.kind][0] }}{% endif -%}
+                </span>
+                {% for s in it.sites %}<span class="px-1.5 py-px rounded border text-[10px] {{ site_tone[s] }}">{{ sites[s][0] }}</span>{% endfor %}
+              </div>
+              {% if person and it.kind in ['new', 'back'] %}
+              {% set d = person.details %}
+              <div class="text-xs text-gray-400 mt-0.5">{{ [d.get('Leeftijd') ~ ' jaar' if d.get('Leeftijd'), d.get('Lengte') ~ ' cm' if d.get('Lengte'), d.get('Cup')] | select | join(', ') }}</div>
+              {% endif %}
+              {% if it.changes %}
+              {% set many = it.changes | length > 4 %}
+              <ul class="mt-1 text-xs text-gray-400 space-y-0.5">
+                {% for c in it.changes %}
+                <li class="{{ 'hidden' if many and loop.index > 4 }}" {% if many and loop.index > 4 %}data-more{% endif %}>
+                  <span class="text-gray-500">{{ c.field }}</span>
+                  {% if it.sites | length > 1 %}<span class="text-gray-600">({{ sites[c.site][2] }})</span>{% endif %}
+                  {% if c.field == 'Beschrijving' %}<span class="text-gray-300">aangepast</span>
+                  {% else %}{{ val(c.old) }} <span class="text-gray-600">→</span> <span class="text-gray-200">{{ val(c.new) }}</span>{% endif %}
+                </li>
+                {% endfor %}
+              </ul>
+              {% if many %}<button type="button" class="mt-1 text-xs text-blue-400 hover:text-blue-300" onclick="this.previousElementSibling.querySelectorAll('[data-more]').forEach(e => e.classList.remove('hidden')); this.remove()">Toon nog {{ it.changes | length - 4 }}</button>{% endif %}
+              {% endif %}
+            </div>
+          </div>
+        </li>
+        {% endfor %}
+      </ol>
+    </div>
+    {% else %}
+    <div class="rounded-xl border border-dashed border-gray-800 py-14 px-6 text-center text-sm text-gray-500">
+      {% if soort or site %}Niets van deze soort in de laatste {{ periods[dagen] }}.
+        <a href="/bureaus/activiteit{{ qs(soort='', site='') }}" class="block mt-2 text-blue-400 hover:text-blue-300">Toon alle activiteit</a>
+      {% elif has_events %}Geen wijzigingen in de laatste {{ periods[dagen] }}.
+        {% if dagen < 90 %}<a href="/bureaus/activiteit{{ qs(dagen=90) }}" class="block mt-2 text-blue-400 hover:text-blue-300">Bekijk 90 dagen</a>{% endif %}
+      {% else %}Nog geen wijzigingen vastgelegd. Vanaf de volgende controle verschijnt hier wat er nieuw is, offline gaat of aangepast wordt.{% endif %}
+    </div>
+    {% endfor %}
+  </section>
+
+  <!-- Zijkolom: heatmap + per site -->
+  <aside class="lg:w-80 lg:shrink-0 lg:sticky lg:top-0 space-y-4">
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-4">
+      <h2 class="text-sm font-medium text-gray-300">Wanneer er iets verandert</h2>
+      <p class="text-xs text-gray-500 mb-3">Alle wijzigingen sinds de start, per dagdeel</p>
+      <table class="w-full text-xs">
+        <thead><tr>
+          <th class="w-11"></th>
+          {% for day in ['Ma','Di','Wo','Do','Vr','Za','Zo'] %}<th class="text-gray-500 font-normal pb-1.5 text-center">{{ day }}</th>{% endfor %}
+        </tr></thead>
+        <tbody>
+          {% set slot_labels = ['0–6u','6–12u','12–18u','18–24u'] %}
+          {% for row in heatmap.grid %}
+          <tr>
+            <td class="text-gray-600 pr-2 whitespace-nowrap">{{ slot_labels[loop.index0] }}</td>
+            {% for v in row %}
+            <td class="p-0.5"><div class="h-7 rounded" style="background:rgba(147,51,234,{{ (v / heatmap.max_val * 0.85 + 0.08) | round(2) }})" title="{{ v }} wijziging{{ 'en' if v != 1 }}"></div></td>
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+  </aside>
+</div>
+{% endblock %}

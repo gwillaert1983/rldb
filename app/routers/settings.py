@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.dependencies import get_db, require_login
-from app.models import AgencyPhoto, AgencyProfile, Photo, Profile, ScrapeRun, ScrapeStatus, ScraperSettings
+from app.models import AgencyEvent, AgencyPhoto, AgencyProfile, Photo, Profile, ScrapeRun, ScrapeStatus, ScraperSettings
 from app.storage import wipe_bucket
 from app.templates_config import templates
 
@@ -115,6 +115,7 @@ async def settings_page(
             "saved": saved,
             "wiped": wiped,
             "env_interval": settings.SCRAPE_INTERVAL_MINUTES,
+            "agency_default": __import__("app.scheduler", fromlist=["x"]).AGENCY_INTERVAL_MINUTES,
             "scrape_stats": scrape_stats,
             "filter_groups_json": (s.filter_groups or "[]") if s else "[]",
             "distinct_nationalities": sorted(_nats),
@@ -142,6 +143,7 @@ async def settings_save(
     window_12_18: str = Form(""),
     window_18_24: str = Form(""),
     filter_groups: str = Form("[]"),
+    agency_interval: str = Form(""),
 ):
     if isinstance(user, RedirectResponse):
         return user
@@ -172,7 +174,19 @@ async def settings_save(
 
     new_interval = _opt_int(scrape_interval)
     s.scrape_interval_minutes = new_interval
+    new_agency = _opt_int(agency_interval)
+    if new_agency is not None:
+        new_agency = max(15, new_agency)
+    agency_changed = new_agency != s.agency_interval_minutes
+    s.agency_interval_minutes = new_agency
     db.commit()
+
+    if agency_changed:   # rescheduling restarts the countdown, so only when it really changed
+        try:
+            from app.scheduler import AGENCY_INTERVAL_MINUTES, reschedule_agency_interval
+            reschedule_agency_interval(new_agency or AGENCY_INTERVAL_MINUTES)
+        except Exception:
+            pass
 
     if new_interval:
         try:
@@ -213,6 +227,7 @@ async def settings_wipe(
     wipe_bucket()
     db.query(Photo).delete()
     db.query(Profile).delete()
+    db.query(AgencyEvent).delete()
     db.query(AgencyPhoto).delete()   # wipe_bucket() removed their files too
     db.query(AgencyProfile).delete()
     db.query(ScrapeRun).delete()
