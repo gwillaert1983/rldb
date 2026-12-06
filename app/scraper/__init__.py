@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+import uuid
 from datetime import datetime
 from typing import Optional
 
@@ -33,10 +34,41 @@ def _parse_ad_url(url: str) -> tuple[str, str]:
     return cat, title
 
 
+async def _download_new_photos(profile_id: str, urls: list[str]) -> list[tuple[str, dict]]:
+    """Download + upload photos to R2. Does NOT touch the database."""
+    results: list[tuple[str, dict]] = []
+    for url in urls:
+        try:
+            results.append((url, await download_and_upload_photo(url, profile_id, len(results))))
+        except Exception as e:
+            logger.warning("Foto downloaden mislukt voor %s: %s", url, e)
+    return results
+
+
 async def upsert_profile(db: Session, data: RawProfileData, run: ScrapeRun) -> tuple[bool, bool]:
     profile = db.query(Profile).filter_by(source_url=data.source_url).first()
-    now = datetime.utcnow()
     is_new = profile is None
+
+    # --- Phase 1: photo downloads, with NO open DB connection ---------------
+    # Downloading up to 20 photos (+ R2 uploads) can take well over a minute.
+    # If a transaction/connection is held open meanwhile, the Turso stream
+    # expires (~70s idle) and the final commit fails → profile update and all
+    # photo rows are rolled back (files sit orphaned in R2). So: read what we
+    # need, release the connection (commit; NullPool closes it), download, and
+    # only then write everything in one short transaction.
+    profile_id = str(uuid.uuid4()) if is_new else profile.id
+    existing_urls = set() if is_new else {p.source_url for p in profile.photos}
+    next_position = len(existing_urls)
+    # Limit new downloads per run to keep runs bounded
+    new_photo_urls = [u for u in data.photo_urls if u not in existing_urls][:20]
+    db.commit()
+
+    downloaded = await _download_new_photos(profile_id, new_photo_urls)
+
+    # --- Phase 2: short write transaction (fresh connection) ----------------
+    now = datetime.utcnow()
+    if not is_new:
+        profile = db.query(Profile).filter_by(id=profile_id).first()
 
     fingerprint = {
         "username": data.username,
@@ -48,7 +80,7 @@ async def upsert_profile(db: Session, data: RawProfileData, run: ScrapeRun) -> t
     }
 
     if is_new:
-        profile = Profile(source_url=data.source_url, first_seen=now)
+        profile = Profile(id=profile_id, source_url=data.source_url, first_seen=now)
         db.add(profile)
 
     old_fingerprint = {
@@ -74,23 +106,14 @@ async def upsert_profile(db: Session, data: RawProfileData, run: ScrapeRun) -> t
 
     db.flush()
 
-    existing_urls = {p.source_url for p in profile.photos}
-    # Limit new downloads per run to prevent long-running sessions that cause Turso stream expiry
-    new_photo_urls = [u for u in data.photo_urls if u not in existing_urls][:20]
-
-    for position, url in enumerate(new_photo_urls):
-        try:
-            photo_data = await download_and_upload_photo(url, profile.id, position)
-            photo = Photo(
-                profile_id=profile.id,
-                source_url=url,
-                position=len(existing_urls) + position,
-                **photo_data,
-            )
-            db.add(photo)
-            run.photos_downloaded = (run.photos_downloaded or 0) + 1
-        except Exception as e:
-            logger.warning("Foto downloaden mislukt voor %s: %s", url, e)
+    for i, (url, photo_data) in enumerate(downloaded):
+        db.add(Photo(
+            profile_id=profile_id,
+            source_url=url,
+            position=next_position + i,
+            **photo_data,
+        ))
+    run.photos_downloaded = (run.photos_downloaded or 0) + len(downloaded)
 
     # Upsert advertisements
     seen_ad_urls: set[str] = set()

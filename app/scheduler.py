@@ -261,8 +261,14 @@ async def _async_scrape_job():
 
     def _refresh_db_if_needed(current_db, error: Exception):
         """Recreate the DB session when Turso stream has expired."""
-        if "stream not found" not in str(error).lower() and "stream" not in str(error).lower():
-            return current_db
+        if "stream" not in str(error).lower():
+            # Non-stream error: the transaction is aborted — without a rollback
+            # every following profile in this run fails (PendingRollbackError).
+            try:
+                current_db.rollback()
+                return current_db
+            except Exception:
+                pass
         logger.warning("Turso stream verlopen — sessie opnieuw aanmaken")
         try:
             current_db.close()
@@ -344,6 +350,7 @@ async def _async_scrape_job():
                                 .filter(Advertisement.source_url.in_(data.ad_urls))
                                 .all()
                         }
+                        db.commit()  # release Turso connection before slow ad-page scraping
                         for ad_url in data.ad_urls:
                             if ad_url not in known_ad_urls and ad_url not in data.ad_details:
                                 try:
@@ -468,8 +475,14 @@ async def _async_search_job(
     )
 
     def _refresh_db(current_db, error: Exception):
-        if "stream not found" not in str(error).lower() and "stream" not in str(error).lower():
-            return current_db
+        if "stream" not in str(error).lower():
+            # Non-stream error: the transaction is aborted — without a rollback
+            # every following profile in this run fails (PendingRollbackError).
+            try:
+                current_db.rollback()
+                return current_db
+            except Exception:
+                pass
         logger.warning("Turso stream verlopen — sessie opnieuw aanmaken")
         try:
             current_db.close()
@@ -513,6 +526,8 @@ async def _async_search_job(
                 run.profiles_processed = (run.profiles_processed or 0) + 1
 
                 try:
+                    db.commit()  # release Turso connection before slow Playwright work
+
                     # Scrape ad page — gives us profile_url + published_at for dedup
                     ad_data = await scrape_ad_page(context, ad_url)
                     profile_url = ad_data.get("profile_url", "")
@@ -543,6 +558,8 @@ async def _async_search_job(
                             pass
                         continue
 
+                    db.commit()  # release connection held by the dedup query
+
                     # Scrape full profile
                     data = await scrape_profile(context, profile_url)
 
@@ -571,6 +588,7 @@ async def _async_search_job(
                                 .filter(Advertisement.source_url.in_(data.ad_urls))
                                 .all()
                         }
+                        db.commit()  # release Turso connection before slow ad-page scraping
                         for other_url in data.ad_urls:
                             if other_url != ad_url and other_url not in known_ad_urls and other_url not in data.ad_details:
                                 try:
