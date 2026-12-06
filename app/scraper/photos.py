@@ -32,12 +32,32 @@ def _site_thumb_url(url: str) -> str | None:
     return _SIZED_URL.sub(r"\g<1>512/800/rnl/", url, count=1)
 
 
+def _sniff_image_type(data: bytes) -> str | None:
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[4:8] == b"ftyp" and data[8:12] in (b"avif", b"avis"):
+        return "image/avif"
+    return None
+
+
 async def download_and_upload_photo(url: str, profile_id: str, position: int) -> dict:
     async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
         resp = await client.get(url)
         resp.raise_for_status()
 
     content_type = resp.headers.get("content-type", "image/jpeg").split(";")[0].strip()
+    if not content_type.startswith("image/"):
+        # e.g. the agency sites serve JPEGs as text/html from fileprofielafbeelding.asp
+        sniffed = _sniff_image_type(resp.content)
+        if sniffed is None:
+            raise ValueError(f"Geen afbeelding ({content_type}, {len(resp.content)} bytes)")
+        content_type = sniffed
     ext = _guess_ext(content_type, url)
     sha = hashlib.sha256(url.encode()).hexdigest()[:20]
 

@@ -169,3 +169,53 @@ class ScraperSettings(Base):
     window_12_18            = Column(Integer, nullable=False, server_default="1")
     window_18_24            = Column(Integer, nullable=False, server_default="1")
     filter_groups           = Column(Text, nullable=True)  # JSON array van filtergroepen
+
+
+# ── Bureausites (escortlust, escortsensueel, escortbellen, escort-dreamteam) ──
+# One row per profile *page*. The same person is often listed on two sites under
+# a slightly different name; `person_key` (height|weight|cup) groups those pages.
+
+class AgencyProfile(Base):
+    __tablename__ = "agency_profiles"
+
+    id           = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    site         = Column(String(32), nullable=False, index=True)       # slug, see app/scraper/agency.py SITES
+    source_url   = Column(String(2048), unique=True, nullable=False, index=True)
+    name         = Column(String(255), index=True)
+    description  = Column(Text)
+    details      = Column(Text)   # JSON {"Leeftijd": "31", "Lengte": "150", ...}
+    services     = Column(Text)   # JSON {"Tongzoenen": "ja" | "nee" | "op aanvraag"}
+    regions      = Column(Text)   # JSON ["Antwerpen", "Oost-Vlaanderen"]
+    person_key   = Column(String(64), index=True, nullable=True)
+    first_seen   = Column(DateTime, default=datetime.utcnow)
+    last_seen    = Column(DateTime, default=datetime.utcnow)   # last time it was listed on the site
+    last_changed = Column(DateTime, nullable=True)
+    is_active    = Column(Boolean, default=True, index=True)   # page still exists on the site
+    is_listed    = Column(Boolean, default=True, index=True)   # linked from the overview (False = only via sitemap)
+    is_favourite = Column(Boolean, default=False, index=True)
+
+    photos = relationship(
+        "AgencyPhoto",
+        back_populates="profile",
+        cascade="all, delete-orphan",
+        order_by="AgencyPhoto.position",
+    )
+
+
+class AgencyPhoto(Base):
+    __tablename__ = "agency_photos"
+
+    id               = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    profile_id       = Column(String(36), ForeignKey("agency_profiles.id", ondelete="CASCADE"), nullable=False, index=True)
+    source_url       = Column(String(2048), nullable=False)
+    r2_key           = Column(String(1024), nullable=False)
+    r2_url           = Column(String(2048), nullable=False)
+    thumbnail_r2_key = Column(String(1024))
+    thumbnail_r2_url = Column(String(2048))
+    position         = Column(Integer, default=0)
+    downloaded_at    = Column(DateTime, default=datetime.utcnow)
+    file_size_bytes  = Column(Integer)
+    width            = Column(Integer)
+    height           = Column(Integer)
+
+    profile = relationship("AgencyProfile", back_populates="photos")

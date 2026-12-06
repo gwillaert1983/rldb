@@ -15,6 +15,11 @@ logger = logging.getLogger(__name__)
 _scheduler = BackgroundScheduler(timezone="UTC")
 
 _stop_event = threading.Event()
+
+# Agency sites (app/scraper/agency.py): tiny (≈40 pages), no browser → own lock,
+# runs independently of the redlights scrape.
+AGENCY_INTERVAL_MINUTES = 60
+_agency_lock = threading.Lock()
 _active_thread: threading.Thread | None = None
 _active_thread_type: str = "full"  # "full" or "search"
 
@@ -43,6 +48,14 @@ def start_scheduler():
         trigger=IntervalTrigger(minutes=30),
         id="saved_search_job",
         replace_existing=True,
+    )
+    from datetime import timedelta
+    _scheduler.add_job(
+        run_agency_job,
+        trigger=IntervalTrigger(minutes=AGENCY_INTERVAL_MINUTES),
+        id="agency_job",
+        replace_existing=True,
+        next_run_time=datetime.now() + timedelta(minutes=1),  # fill the tab soon after a deploy
     )
     _scheduler.start()
     logger.info("Scheduler gestart. Interval: %d minuten", interval)
@@ -494,6 +507,122 @@ async def _async_photo_backfill_job():
         run.status = ScrapeStatus.failed
         run.error_message = str(e)
         logger.exception("Foto-aanvulrun gefaald")
+    finally:
+        run.finished_at = datetime.utcnow()
+        try:
+            db.commit()
+        except Exception:
+            pass
+        db.close()
+
+
+def agency_is_running() -> bool:
+    return _agency_lock.locked()
+
+
+def start_agency_thread() -> bool:
+    if agency_is_running():
+        return False
+    threading.Thread(target=run_agency_job, daemon=True).start()
+    return True
+
+
+def run_agency_job():
+    if not _agency_lock.acquire(blocking=False):
+        logger.info("Bureau-run overgeslagen: er loopt er al een")
+        return
+    try:
+        asyncio.run(_async_agency_job())
+    finally:
+        _agency_lock.release()
+
+
+async def _async_agency_job():
+    from app.models import AgencyProfile, ScrapeRun, ScrapeStatus
+    from app.scraper import upsert_agency_profile
+    from app.scraper.agency import SITES, find_hidden_profiles, list_profile_urls, new_client, scrape_agency_profile
+
+    db = SessionLocal()
+    run = ScrapeRun(started_at=datetime.utcnow(), status=ScrapeStatus.running, run_type="agency")
+    db.add(run)
+    db.commit()
+    run_id = run.id
+    errors: list[str] = []
+
+    def _recover(current_db, error: Exception):
+        try:
+            current_db.rollback()
+            if "stream" not in str(error).lower():
+                return current_db
+        except Exception:
+            pass
+        try:
+            current_db.close()
+        except Exception:
+            pass
+        return SessionLocal()
+
+    try:
+        async with new_client() as client:
+            for site in SITES:
+                try:
+                    urls = await list_profile_urls(client, site)
+                except Exception as e:
+                    errors.append(f"{site}: overzicht niet bereikbaar ({e})")
+                    logger.warning("Bureau %s: overzicht ophalen mislukt: %s", site, e)
+                    continue
+                try:
+                    hidden = await find_hidden_profiles(client, site, urls) if urls else []
+                except Exception as e:
+                    hidden = []
+                    logger.warning("Bureau %s: sitemap doorzoeken mislukt: %s", site, e)
+                run.profiles_found = (run.profiles_found or 0) + len(urls) + len(hidden)
+                db.commit()
+                if hidden:
+                    logger.info("Bureau %s: %d verborgen profielen via sitemap", site, len(hidden))
+
+                # (url, already-parsed data or None, listed?)
+                work = [(u, None, True) for u in urls] + [(h.source_url, h, False) for h in hidden]
+                for url, parsed, listed in work:
+                    run.profiles_processed = (run.profiles_processed or 0) + 1
+                    try:
+                        data = parsed or await scrape_agency_profile(client, site, url)
+                        if not data.name and not data.details:
+                            run.profiles_skipped = (run.profiles_skipped or 0) + 1
+                            continue
+                        is_new, is_changed, _ = await upsert_agency_profile(db, data, run, is_listed=listed)
+                        if is_new:
+                            run.profiles_new = (run.profiles_new or 0) + 1
+                        elif is_changed:
+                            run.profiles_updated = (run.profiles_updated or 0) + 1
+                    except Exception as e:
+                        logger.warning("Bureauprofiel %s mislukt: %s", url, e)
+                        db = _recover(db, e)
+                        run = db.query(ScrapeRun).filter_by(id=run_id).first()
+
+                # Only after a successful listing: pages neither listed nor in the sitemap are offline.
+                if urls:
+                    still_there = urls + [h.source_url for h in hidden]
+                    gone = (
+                        db.query(AgencyProfile)
+                        .filter(AgencyProfile.site == site, AgencyProfile.is_active == True,
+                                AgencyProfile.source_url.notin_(still_there))
+                        .all()
+                    )
+                    for p in gone:
+                        p.is_active = False
+                        logger.info("Bureauprofiel offline: %s (%s)", p.name, p.source_url)
+                    db.commit()
+
+        run.status = ScrapeStatus.completed
+        run.error_message = "; ".join(errors) or None
+        logger.info("Bureau-run klaar: %d profielen, %d nieuw, %d gewijzigd, %d foto's",
+                    run.profiles_processed or 0, run.profiles_new or 0,
+                    run.profiles_updated or 0, run.photos_downloaded or 0)
+    except Exception as e:
+        run.status = ScrapeStatus.failed
+        run.error_message = str(e)
+        logger.exception("Bureau-run gefaald")
     finally:
         run.finished_at = datetime.utcnow()
         try:

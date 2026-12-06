@@ -22,6 +22,15 @@ Privé dashboard dat redlights.be scrapet en profielen opslaat.
 - **Paginatie**: Gebruikt JS `goToPage()` + `URLSearchParams` omdat multi-select herhaalde URL params genereert die niet in Jinja2 `<a href>` links passen.
 - **Advertentie scraping**: Ad-pagina's worden gescraped voor beschrijving, locatie en publicatiedatum. Alleen NIEUWE ad URLs (niet eerder in DB gezien) worden bezocht — bestaande ads worden overgeslagen. Logica in `app/scheduler.py` na `scrape_profile()`; `scrape_ad_page()` opent een nieuwe Playwright page per ad-URL.
 
+## Bureausites (tab "Bureaus")
+
+- 4 zustersites van één bureau: escortlust.com, escortsensueel.com, escortbellen.com, escort-dreamteam.com. Config in `SITES` (`app/scraper/agency.py`).
+- Statische ASP-pagina's → **httpx, geen Playwright**. Generieke regel-parser: naam uit `<h1>`, "Label: waarde"-kenmerken, regio's, diensten via icoon vóór de naam (groen/OK = ja, rood/cancel = nee, blauw/help = "afhankelijk van omstandigheden").
+- Foto's: `/fileprofielafbeelding.asp?PropID=N`, geserveerd als `text/html` → type wordt uit de bytes gesnift (`_sniff_image_type` in photos.py).
+- **Bundelen**: dezelfde dame staat vaak op 2 sites met licht andere naam (Lyna/Lina). `person_key` = lengte-gewicht-cup groepeert ze (leeftijd bewust niet). Foto's zijn per site verschillend → niet ontdubbelen.
+- **Verborgen profielen**: `sitemap.xml` bevat profielpagina's die niet in het overzicht staan → `is_listed=False`. `is_active=False` = pagina weg. Hergebruikte URL met andere person_key → oud profiel bewaard met `#vervangen-…`-suffix.
+- Job `run_agency_job` elk uur (+1 min na start), eigen lock, los van de redlights-scrape. ScrapeRun `run_type="agency"`.
+
 ## Lokaal draaien
 
 ```bash
@@ -47,5 +56,7 @@ App draait op `localhost:8000`.
 - `app/routers/settings.py` — Scraper instellingen (interval, filters)
 - `app/routers/status.py` — Scrape run status + `/status/data` JSON endpoint
 - `app/scraper/` — Playwright scraper (profile.py, listing.py, browser.py, photos.py)
-- `app/scheduler.py` — APScheduler + scrape loop met stream-recovery + auto-heractivatie gearchiveerde profielen
+- `app/scheduler.py` — APScheduler + scrape loop met stream-recovery + auto-heractivatie gearchiveerde profielen + bureau-job
+- `app/routers/agency.py` — Tab "Bureaus": personen gegroepeerd op `person_key`, detail met vergelijking per site
+- `app/scraper/agency.py` — Parser + sitemap-discovery voor de 4 bureausites
 - `app/templates_config.py` — Gedeelde Jinja2 instantie met `from_json` filter

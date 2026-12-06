@@ -7,7 +7,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from app.models import Advertisement, Photo, Profile, ScrapeRun
+from app.models import Advertisement, AgencyPhoto, AgencyProfile, Photo, Profile, ScrapeRun
 from app.scraper.photos import download_and_upload_photo
 from app.scraper.profile import RawProfileData
 
@@ -175,3 +175,64 @@ async def add_missing_photos(
     run.photos_downloaded = (run.photos_downloaded or 0) + len(downloaded)
     db.commit()
     return len(downloaded)
+
+
+async def upsert_agency_profile(db: Session, data, run: ScrapeRun, is_listed: bool = True) -> tuple[bool, bool, int]:
+    """Store one agency profile page (see app/scraper/agency.py). Returns (is_new, is_changed, photos_added).
+
+    Same two-phase pattern as upsert_profile: no DB connection is held while downloading photos.
+    """
+    now = datetime.utcnow()
+    profile = db.query(AgencyProfile).filter_by(source_url=data.source_url).first()
+
+    # Same URL, different body measurements ⇒ the site reused the page for another person.
+    # Keep the old one as history (inactive, URL suffixed) and start a fresh profile.
+    if profile and profile.person_key and data.person_key and profile.person_key != data.person_key:
+        logger.info("Bureauprofiel %s hergebruikt (%s → %s): oud profiel bewaard",
+                    data.source_url, profile.name, data.name)
+        profile.source_url = f"{profile.source_url}#vervangen-{now:%Y%m%d%H%M}"
+        profile.is_active = False
+        db.commit()
+        profile = None
+
+    is_new = profile is None
+    profile_id = str(uuid.uuid4()) if is_new else profile.id
+    existing_urls = set() if is_new else {
+        r[0] for r in db.query(AgencyPhoto.source_url).filter(AgencyPhoto.profile_id == profile_id).all()
+    }
+    new_photo_urls = [u for u in data.photo_urls if u not in existing_urls][:40]
+    db.commit()  # release the connection before downloading
+
+    downloaded = await _download_new_photos(profile_id, new_photo_urls)
+
+    new_values = {
+        "name": data.name,
+        "description": data.description or None,
+        "details": json.dumps(data.details, ensure_ascii=False),
+        "services": json.dumps(data.services, ensure_ascii=False),
+        "regions": json.dumps(data.regions, ensure_ascii=False),
+        "person_key": data.person_key,
+    }
+    if is_new:
+        profile = AgencyProfile(id=profile_id, site=data.site, source_url=data.source_url, first_seen=now)
+        db.add(profile)
+        is_changed = False
+    else:
+        profile = db.query(AgencyProfile).filter_by(id=profile_id).first()
+        is_changed = any(getattr(profile, k) != v for k, v in new_values.items())
+    for k, v in new_values.items():
+        setattr(profile, k, v)
+    if not is_new and bool(profile.is_listed) != is_listed:
+        is_changed = True   # moved on/off the overview
+    profile.last_seen = now
+    profile.is_active = True
+    profile.is_listed = is_listed
+    if is_changed:
+        profile.last_changed = now
+    db.flush()
+
+    for i, (url, photo_data) in enumerate(downloaded):
+        db.add(AgencyPhoto(profile_id=profile_id, source_url=url, position=len(existing_urls) + i, **photo_data))
+    run.photos_downloaded = (run.photos_downloaded or 0) + len(downloaded)
+    db.commit()
+    return is_new, is_changed, len(downloaded)

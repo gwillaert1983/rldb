@@ -180,7 +180,7 @@
       {% set _ongew = [0, _proc - (run.profiles_new or 0) - (run.profiles_updated or 0) - (run.profiles_skipped or 0)] | max %}
       <tr class="{{ gid }}-row {% if not group.is_today %}hidden{% endif %} border-b border-gray-800/50 hover:bg-gray-800/20 transition"
           id="run-{{ run.id }}">
-        <td class="px-4 py-2.5 text-gray-300 text-sm">{{ run.started_at | to_local('%H:%M') }}{% if run.run_type == 'photos' %}<span class="ml-2 text-xs text-gray-500">foto's</span>{% elif run.run_type == 'search' %}<span class="ml-2 text-xs text-gray-500">zoek</span>{% endif %}</td>
+        <td class="px-4 py-2.5 text-gray-300 text-sm">{{ run.started_at | to_local('%H:%M') }}{% if run.run_type == 'photos' %}<span class="ml-2 text-xs text-gray-500">foto's</span>{% elif run.run_type == 'agency' %}<span class="ml-2 text-xs text-gray-500">bureaus</span>{% elif run.run_type == 'search' %}<span class="ml-2 text-xs text-gray-500">zoek</span>{% endif %}</td>
         <td class="px-4 py-2.5">
           <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium
             {{ 'bg-green-900/40 text-green-400' if run.status.value == 'completed' else

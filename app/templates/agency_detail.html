@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+{% block title %}{{ person.profiles | map(attribute='name') | unique | join(' / ') }} — Bureaus — RLDB{% endblock %}
+{% block content %}
+{% set site_tone = {
+  'escortlust':     'text-rose-300 border-rose-800/60 bg-rose-950/40',
+  'escortsensueel': 'text-amber-300 border-amber-800/60 bg-amber-950/40',
+  'escortbellen':   'text-sky-300 border-sky-800/60 bg-sky-950/40',
+  'dreamteam':      'text-violet-300 border-violet-800/60 bg-violet-950/40',
+} %}
+{% set status_tone = {'ja': 'text-green-400', 'nee': 'text-gray-600 line-through', 'afhankelijk': 'text-amber-300'} %}
+{% set status_mark = {'ja': '✓', 'nee': '✕', 'afhankelijk': '?'} %}
+
+<div class="mb-4 flex items-center gap-3">
+  <a href="/bureaus" id="back-link" class="text-gray-500 hover:text-gray-300 text-sm transition py-1">← Terug naar bureaus</a>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+
+  <!-- Foto's per site (2/5) -->
+  <div class="lg:col-span-2 space-y-4">
+    {% set all_photos = [] %}
+    {% for p in person.profiles %}{% for ph in p.photos %}{% set _ = all_photos.append({'full': ph.r2_url, 'site': p.site}) %}{% endfor %}{% endfor %}
+
+    {% if all_photos %}
+    <div class="overflow-hidden rounded-xl bg-gray-900 cursor-zoom-in" style="max-height:65vh" onclick="openLightbox(currentIdx)">
+      <img id="main-photo" src="{{ all_photos[0].full }}" alt="" class="w-full h-full object-cover">
+    </div>
+    {% set ns = namespace(idx=0) %}
+    {% for p in person.profiles if p.photos %}
+    <div>
+      <div class="text-xs text-gray-500 mb-1.5">{{ p.name }} op <a href="{{ p.source_url.split('#')[0] }}" target="_blank" rel="noopener noreferrer" class="hover:text-gray-300 underline decoration-gray-700">{{ sites[p.site][0] }}</a> · {{ p.photos | length }} foto's</div>
+      <div class="flex gap-2 overflow-x-auto pb-1">
+        {% for ph in p.photos %}
+        <button type="button" onclick="setPhoto({{ ns.idx }})" id="thumb-{{ ns.idx }}"
+                class="shrink-0 w-16 h-20 overflow-hidden rounded-lg border-2 transition {{ 'border-blue-500' if ns.idx == 0 else 'border-transparent hover:border-gray-500' }}"
+                aria-label="Foto {{ loop.index }} van {{ p.name }}">
+          <img src="{{ ph.thumbnail_r2_url or ph.r2_url }}" alt="" class="w-full h-full object-cover" loading="lazy">
+        </button>
+        {% set ns.idx = ns.idx + 1 %}
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+    {% else %}
+    <div class="rounded-xl bg-gray-900 border border-gray-800 p-16 text-center text-gray-600">Nog geen foto's opgehaald</div>
+    {% endif %}
+  </div>
+
+  <!-- Info (3/5) -->
+  <div class="lg:col-span-3 space-y-4">
+
+    <!-- Naam per site -->
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h1 class="text-xl font-bold text-white">{{ person.profiles | map(attribute='name') | unique | join(' / ') }}</h1>
+          <p class="text-sm text-gray-500 mt-0.5">
+            {% if not person.is_active %}Offline sinds {{ person.last_seen | to_local('%d/%m/%Y') }}
+            {% else %}Eerst gezien {{ person.first_seen | to_local('%d/%m/%Y') }}{% endif %}
+            {% if person.last_changed %} · gewijzigd {{ person.last_changed | to_local('%d/%m/%Y') }}{% endif %}
+          </p>
+        </div>
+        <button id="btn-favourite" type="button" onclick="toggleFav()"
+                class="text-xs border rounded px-2 py-1 transition shrink-0
+                       {{ 'border-yellow-600 text-yellow-400' if person.is_favourite else 'border-gray-700 text-gray-500 hover:text-yellow-400 hover:border-yellow-700' }}">
+          {{ '★ Fav' if person.is_favourite else '☆ Fav' }}
+        </button>
+      </div>
+
+      <ul class="mt-4 space-y-2">
+        {% for p in person.profiles %}
+        <li class="flex items-center gap-2 text-sm">
+          <span class="px-1.5 py-px rounded border text-[11px] {{ site_tone[p.site] if p.is_active else 'border-gray-800 text-gray-600' }}">{{ sites[p.site][0] }}</span>
+          <span class="{{ 'text-gray-200' if p.is_active else 'text-gray-500' }}">{{ p.name }}</span>
+          {% if not p.is_active %}<span class="text-xs text-gray-600">offline sinds {{ p.last_seen | to_local('%d/%m') }}</span>
+          {% elif not p.is_listed %}<span class="text-xs text-gray-500" title="Pagina bestaat, maar staat niet in het overzicht van de site">verborgen</span>{% endif %}
+          <a href="{{ p.source_url.split('#')[0] }}" target="_blank" rel="noopener noreferrer"
+             class="ml-auto text-xs text-blue-400 hover:text-blue-300 whitespace-nowrap">Open op {{ sites[p.site][0] }} ↗</a>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+
+    <!-- Kenmerken -->
+    {% if detail_rows %}
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+      <h2 class="text-sm font-medium text-gray-300 mb-3">Kenmerken</h2>
+      <dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
+        {% for row in detail_rows %}
+        <dt class="text-gray-500">{{ row.label }}</dt>
+        <dd class="text-gray-200">
+          {% if row.same %}{{ row['values'][0][1] }}
+          {% else %}
+            {% for p, v in row['values'] %}
+            <span class="inline-flex items-center gap-1 mr-3"><span class="text-[10px] px-1 rounded border {{ site_tone[p.site] }}">{{ sites[p.site][0] }}</span>{{ v }}</span>
+            {% endfor %}
+          {% endif %}
+        </dd>
+        {% endfor %}
+        {% if person.regions %}
+        <dt class="text-gray-500">Regio</dt>
+        <dd class="text-gray-200">{{ person.regions | join(', ') }}</dd>
+        {% endif %}
+      </dl>
+    </div>
+    {% endif %}
+
+    <!-- Diensten -->
+    {% if service_rows %}
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+      <div class="flex items-center gap-3 mb-3">
+        <h2 class="text-sm font-medium text-gray-300">Diensten</h2>
+        <span class="text-xs text-gray-500"><span class="text-green-400">✓</span> ja · <span class="text-amber-300">?</span> afhankelijk van omstandigheden · <span class="text-gray-500">✕</span> nee</span>
+      </div>
+      <ul class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
+        {% for row in service_rows %}
+        {% set v0 = row['values'][0][1] %}
+        <li class="flex items-baseline gap-2">
+          {% if row.same %}
+          <span class="w-4 text-center {{ status_tone.get(v0, 'text-gray-600') }}">{{ status_mark.get(v0, '–') }}</span>
+          <span class="{{ status_tone.get(v0, 'text-gray-500') if v0 == 'nee' else 'text-gray-200' }}">{{ row.name }}</span>
+          {% else %}
+          <span class="w-4 text-center text-gray-500">≠</span>
+          <span class="text-gray-200">{{ row.name }}
+            {% for p, v in row['values'] %}<span class="ml-1 text-[11px] {{ status_tone.get(v, 'text-gray-600') }}" title="{{ sites[p.site][0] }}: {{ v or 'niet vermeld' }}">{{ sites[p.site][2] }} {{ status_mark.get(v, '–') }}</span>{% endfor %}
+          </span>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+
+    <!-- Beschrijving per site -->
+    {% for p in person.profiles if p.description %}
+    <details class="bg-gray-900 border border-gray-800 rounded-xl p-5 group" {{ 'open' if loop.first }}>
+      <summary class="text-sm font-medium text-gray-300 cursor-pointer list-none flex items-center gap-2">
+        <span class="text-gray-600 group-open:rotate-90 transition">›</span>
+        Beschrijving op {{ sites[p.site][0] }}
+      </summary>
+      <div class="mt-3 text-sm text-gray-300 leading-relaxed whitespace-pre-line max-w-prose">{{ p.description }}</div>
+    </details>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Lightbox -->
+<div id="lightbox" class="fixed inset-0 bg-black/90 z-50 hidden items-center justify-center" onclick="closeLightbox()">
+  <img id="lightbox-img" src="" alt="" class="max-h-screen max-w-screen-lg object-contain select-none">
+  <button type="button" onclick="event.stopPropagation(); navLightbox(-1)" aria-label="Vorige foto"
+          class="absolute left-4 top-1/2 -translate-y-1/2 text-white text-5xl font-thin leading-none hover:text-gray-300 transition">‹</button>
+  <button type="button" onclick="event.stopPropagation(); navLightbox(1)" aria-label="Volgende foto"
+          class="absolute right-4 top-1/2 -translate-y-1/2 text-white text-5xl font-thin leading-none hover:text-gray-300 transition">›</button>
+  <button type="button" onclick="closeLightbox()" aria-label="Sluiten"
+          class="absolute top-4 right-4 text-white text-2xl hover:text-gray-300 transition">✕</button>
+</div>
+
+<script>
+const photos = {{ all_photos | map(attribute='full') | list | tojson }};
+let currentIdx = 0, lbIdx = 0;
+
+function setPhoto(idx) {
+  currentIdx = idx;
+  document.getElementById('main-photo').src = photos[idx];
+  document.querySelectorAll('[id^="thumb-"]').forEach((el, i) => {
+    el.classList.toggle('border-blue-500', i === idx);
+    el.classList.toggle('border-transparent', i !== idx);
+  });
+}
+function openLightbox(idx) {
+  if (!photos.length) return;
+  lbIdx = idx;
+  document.getElementById('lightbox-img').src = photos[lbIdx];
+  const lb = document.getElementById('lightbox');
+  lb.classList.remove('hidden'); lb.classList.add('flex');
+}
+function closeLightbox() {
+  const lb = document.getElementById('lightbox');
+  lb.classList.add('hidden'); lb.classList.remove('flex');
+}
+function navLightbox(dir) {
+  lbIdx = (lbIdx + dir + photos.length) % photos.length;
+  document.getElementById('lightbox-img').src = photos[lbIdx];
+}
+document.addEventListener('keydown', e => {
+  const open = !document.getElementById('lightbox').classList.contains('hidden');
+  if (!open) return;
+  if (e.key === 'Escape') closeLightbox();
+  if (e.key === 'ArrowLeft') navLightbox(-1);
+  if (e.key === 'ArrowRight') navLightbox(1);
+});
+
+// "Terug" keeps the list's filters when you came from there
+document.getElementById('back-link').addEventListener('click', e => {
+  try {
+    const ref = new URL(document.referrer);
+    if (ref.origin === location.origin && ref.pathname === '/bureaus' && history.length > 1) {
+      e.preventDefault(); history.back();
+    }
+  } catch (_) {}
+});
+
+async function toggleFav() {
+  const r = await fetch('/bureaus/{{ person.key }}/favoriet', { method: 'POST' });
+  if (!r.ok) return;
+  const { is_favourite } = await r.json();
+  const b = document.getElementById('btn-favourite');
+  b.textContent = is_favourite ? '★ Fav' : '☆ Fav';
+  b.classList.toggle('border-yellow-600', is_favourite);
+  b.classList.toggle('text-yellow-400', is_favourite);
+  b.classList.toggle('border-gray-700', !is_favourite);
+  b.classList.toggle('text-gray-500', !is_favourite);
+}
+</script>
+{% endblock %}

@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}Bureaus — RLDB{% endblock %}
+{% block content %}
+{% set site_tone = {
+  'escortlust':     'text-rose-300 border-rose-800/60 bg-rose-950/40',
+  'escortsensueel': 'text-amber-300 border-amber-800/60 bg-amber-950/40',
+  'escortbellen':   'text-sky-300 border-sky-800/60 bg-sky-950/40',
+  'dreamteam':      'text-violet-300 border-violet-800/60 bg-violet-950/40',
+} %}
+{% macro qs() -%}
+  {%- set p = {'site': site, 'status': status, 'fav': fav, 'q': q} -%}
+  {%- set _ = p.update(kwargs) -%}
+  ?{% for k, v in p.items() if v %}{{ k }}={{ v | urlencode }}{% if not loop.last %}&{% endif %}{% endfor %}
+{%- endmacro %}
+
+<!-- Kop: titel, laatste run, verversen -->
+<div class="flex flex-wrap items-center gap-x-4 gap-y-2 mb-4">
+  <h1 class="text-lg font-semibold text-white">Bureaus</h1>
+  <span class="text-xs text-gray-500">
+    {% if last_run %}
+      Laatst ververst {{ last_run.started_at | to_local('%d/%m %H:%M') }}
+      {% if last_run.error_message %}<span class="text-orange-400" title="{{ last_run.error_message }}">· met fouten</span>{% endif %}
+    {% else %}Nog niet ververst{% endif %}
+  </span>
+  <button id="refresh-btn" type="button" onclick="refreshAgencies()" {% if is_running %}disabled{% endif %}
+          class="ml-auto bg-gray-800 hover:bg-gray-700 border border-gray-700 disabled:opacity-50 disabled:cursor-wait px-3 py-1.5 rounded-lg text-sm text-gray-200 transition">
+    {% if is_running %}Bezig met verversen…{% else %}Nu verversen{% endif %}
+  </button>
+</div>
+
+<!-- Filters -->
+<div class="flex flex-wrap items-center gap-2 mb-5">
+  <div class="flex rounded-lg border border-gray-800 overflow-hidden text-sm" role="group" aria-label="Status">
+    {% for s, label in [('actief','Online'),('verborgen','Verborgen'),('offline','Offline'),('alle','Alle')] %}
+    <a href="/bureaus{{ qs(status=s) }}"
+       class="px-3 py-1.5 transition {{ 'bg-gray-800 text-white' if status == s else 'text-gray-400 hover:text-white' }} {{ 'border-l border-gray-800' if not loop.first }}">
+      {{ label }} <span class="text-gray-500 tabular-nums">{{ totals[s] }}</span>
+    </a>
+    {% endfor %}
+  </div>
+
+  <div class="flex flex-wrap gap-1.5" role="group" aria-label="Site">
+    <a href="/bureaus{{ qs(site='') }}"
+       class="px-2.5 py-1 rounded-full border text-xs transition {{ 'border-gray-500 text-white' if not site else 'border-gray-800 text-gray-400 hover:text-white' }}">Alle sites</a>
+    {% for s in site_order %}
+    <a href="/bureaus{{ qs(site=s) }}"
+       class="px-2.5 py-1 rounded-full border text-xs transition {{ site_tone[s] if site == s else 'border-gray-800 text-gray-400 hover:text-white' }}">
+      {{ sites[s][0] }} <span class="opacity-60 tabular-nums">{{ site_counts[s] }}</span>
+    </a>
+    {% endfor %}
+  </div>
+
+  <a href="/bureaus{{ qs(fav=0 if fav else 1) }}"
+     class="px-2.5 py-1 rounded-full border text-xs transition {{ 'border-yellow-700 text-yellow-400' if fav else 'border-gray-800 text-gray-400 hover:text-yellow-400' }}">★ Favorieten</a>
+
+  <form method="get" action="/bureaus" class="ml-auto">
+    {% if site %}<input type="hidden" name="site" value="{{ site }}">{% endif %}
+    <input type="hidden" name="status" value="{{ status }}">
+    {% if fav %}<input type="hidden" name="fav" value="1">{% endif %}
+    <input type="search" name="q" value="{{ q }}" placeholder="Zoek op naam"
+           class="bg-gray-900 border border-gray-800 rounded-lg px-3 py-1.5 text-sm text-gray-200 placeholder-gray-600 w-44 focus:outline-none focus:border-gray-600">
+  </form>
+</div>
+
+{% if persons %}
+<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+  {% for person in persons %}
+  {% set d = person.details %}
+  <div class="group relative bg-gray-900 border border-gray-800 rounded-xl overflow-hidden hover:border-gray-600 transition
+              {{ 'opacity-60 hover:opacity-100' if not person.is_active }}">
+    {# Stretched link → detail page; the site chips below sit above it and open the original profile #}
+    <a href="/bureaus/{{ person.key }}" aria-label="{{ person.profiles | map(attribute='name') | unique | join(' / ') }}"
+       class="absolute inset-0 z-[1] rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"></a>
+    <div class="aspect-[3/4] bg-gray-800 overflow-hidden">
+      {% if person.cover %}
+      <img src="{{ person.cover }}" alt="" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition duration-300">
+      {% else %}
+      <div class="w-full h-full flex items-center justify-center text-gray-600 text-xs">Geen foto</div>
+      {% endif %}
+    </div>
+
+    <div class="absolute top-1.5 left-1.5 right-1.5 flex items-start gap-1 pointer-events-none">
+      {% if person.is_new %}<span class="px-1.5 py-0.5 rounded bg-green-600 text-white text-[11px] font-medium">Nieuw</span>{% endif %}
+      {% if not person.is_active %}<span class="px-1.5 py-0.5 rounded bg-gray-950/80 text-gray-300 text-[11px]">Offline</span>
+      {% elif person.is_hidden %}<span class="px-1.5 py-0.5 rounded bg-gray-950/80 text-gray-200 text-[11px]" title="Pagina bestaat, maar staat niet in het overzicht van de site">Verborgen</span>{% endif %}
+      {% if person.is_favourite %}<span class="ml-auto w-6 h-6 rounded-full bg-black/60 text-yellow-400 text-sm flex items-center justify-center" aria-label="Favoriet">★</span>{% endif %}
+    </div>
+
+    <div class="p-2 space-y-1">
+      <div class="text-sm font-medium text-white truncate">
+        {{ person.profiles | map(attribute='name') | unique | join(' / ') }}
+      </div>
+      <div class="text-xs text-gray-400 truncate">
+        {{ [d.get('Leeftijd') ~ ' jaar' if d.get('Leeftijd'), d.get('Lengte') ~ ' cm' if d.get('Lengte'), d.get('Cup')] | select | join(' · ') }}
+      </div>
+      <div class="flex flex-wrap gap-1 pt-0.5">
+        {% for p in person.profiles %}
+        <a href="{{ p.source_url.split('#')[0] }}" target="_blank" rel="noopener noreferrer"
+           class="relative z-10 px-1.5 py-px rounded border text-[10px] leading-4 hover:brightness-125 transition
+                  {{ (site_tone[p.site] ~ (' border-dashed' if not p.is_listed else '')) if p.is_active else 'border-gray-800 text-gray-600 line-through' }}"
+           title="Open {{ p.name }} op {{ sites[p.site][0] }}{{ ' (offline)' if not p.is_active else (' (verborgen: niet in overzicht)' if not p.is_listed else '') }}">{{ sites[p.site][0] }} ↗</a>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="flex flex-col items-center justify-center py-24 text-gray-500 text-sm">
+  {% if q or site or fav or status != 'alle' %}
+    <p>Geen profielen voor deze filters.</p>
+    <a href="/bureaus?status=alle" class="text-blue-400 hover:text-blue-300 mt-2">Toon alles</a>
+  {% else %}
+    <p>Nog geen bureauprofielen opgehaald.</p>
+    <button type="button" onclick="refreshAgencies()" class="text-blue-400 hover:text-blue-300 mt-2">Nu verversen</button>
+  {% endif %}
+</div>
+{% endif %}
+
+<script>
+async function refreshAgencies() {
+  const btn = document.getElementById('refresh-btn');
+  btn.disabled = true;
+  btn.textContent = 'Bezig met verversen…';
+  await fetch('/bureaus/verversen', { method: 'POST' });
+  waitForRun();
+}
+
+// While a run is busy: poll, and reload once it's done so new data shows up.
+function waitForRun() {
+  const t = setInterval(async () => {
+    try {
+      const d = await (await fetch('/bureaus/data', { cache: 'no-store' })).json();
+      if (!d.is_running) { clearInterval(t); location.reload(); }
+    } catch (e) {}
+  }, 4000);
+}
+{% if is_running %}waitForRun();{% endif %}
+</script>
+{% endblock %}

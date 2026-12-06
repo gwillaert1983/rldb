@@ -57,6 +57,11 @@
       Swipe
     </a>
 
+    <a href="/bureaus" class="px-3 h-11 flex items-center text-sm transition border-b-2
+       {% if path.startswith('/bureaus') %}border-blue-500 text-white{% else %}border-transparent text-gray-400 hover:text-gray-200{% endif %}">
+      Bureaus
+    </a>
+
     <a href="/zoeken" class="px-3 h-11 flex items-center text-sm transition border-b-2
        {% if path == '/zoeken' %}border-blue-500 text-white{% else %}border-transparent text-gray-400 hover:text-gray-200{% endif %}">
       Zoeken

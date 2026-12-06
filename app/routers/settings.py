@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.dependencies import get_db, require_login
-from app.models import Photo, Profile, ScrapeRun, ScrapeStatus, ScraperSettings
+from app.models import AgencyPhoto, AgencyProfile, Photo, Profile, ScrapeRun, ScrapeStatus, ScraperSettings
 from app.storage import wipe_bucket
 from app.templates_config import templates
 
@@ -213,6 +213,8 @@ async def settings_wipe(
     wipe_bucket()
     db.query(Photo).delete()
     db.query(Profile).delete()
+    db.query(AgencyPhoto).delete()   # wipe_bucket() removed their files too
+    db.query(AgencyProfile).delete()
     db.query(ScrapeRun).delete()
     db.commit()
 
