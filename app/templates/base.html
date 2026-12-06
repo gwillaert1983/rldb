@@ -73,7 +73,15 @@
       Instellingen
     </a>
 
-    <div class="ml-auto">
+    <div class="ml-auto flex items-center gap-3">
+      {% if git_commit == "dev" %}
+      <span class="text-gray-700 text-xs font-mono" title="Lokale/onbekende build">dev</span>
+      {% else %}
+      <a href="https://github.com/gwillaert1983/rldb/commit/{{ git_commit }}" target="_blank" rel="noopener"
+         class="text-gray-700 hover:text-gray-400 text-xs font-mono transition" title="Bekijk commit op GitHub">
+        {{ git_commit[:7] }}
+      </a>
+      {% endif %}
       <form method="post" action="/logout">
         <button class="text-gray-600 hover:text-gray-300 text-xs transition px-2 py-1">Uitloggen</button>
       </form>

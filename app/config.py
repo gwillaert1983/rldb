@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     SCRAPE_INTERVAL_MINUTES: int = 60
     SCRAPE_MAX_PAGES: int = 0  # 0 = geen limiet
 
+    GIT_COMMIT: str = "dev"
+
     class Config:
         env_file = ".env"
 
