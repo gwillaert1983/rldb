@@ -73,7 +73,7 @@ def _compute_scrape_stats(db: Session, current_interval: int) -> dict | None:
 
 
 @router.get("/settings", response_class=HTMLResponse)
-async def settings_page(
+def settings_page(
     request: Request,
     db: Session = Depends(get_db),
     user=Depends(require_login),
@@ -126,7 +126,7 @@ async def settings_page(
 
 
 @router.post("/settings", response_class=HTMLResponse)
-async def settings_save(
+def settings_save(
     request: Request,
     db: Session = Depends(get_db),
     user=Depends(require_login),
@@ -199,7 +199,7 @@ async def settings_save(
 
 
 @router.get("/settings/reset")
-async def settings_reset(
+def settings_reset(
     db: Session = Depends(get_db),
     user=Depends(require_login),
 ):
@@ -217,7 +217,7 @@ async def settings_reset(
 
 
 @router.post("/settings/wipe")
-async def settings_wipe(
+def settings_wipe(
     db: Session = Depends(get_db),
     user=Depends(require_login),
 ):

@@ -11,12 +11,12 @@ router = APIRouter()
 
 
 @router.get("/login", response_class=HTMLResponse)
-async def login_page(request: Request, error: str = ""):
+def login_page(request: Request, error: str = ""):
     return templates.TemplateResponse("login.html", {"request": request, "error": error})
 
 
 @router.post("/login")
-async def login_submit(
+def login_submit(
     username: str = Form(...),
     password: str = Form(...),
 ):
@@ -37,7 +37,7 @@ async def login_submit(
 
 
 @router.post("/logout")
-async def logout():
+def logout():
     resp = RedirectResponse("/login", status_code=303)
     resp.delete_cookie(COOKIE_NAME)
     return resp

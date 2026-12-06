@@ -15,6 +15,7 @@ Privé dashboard dat redlights.be scrapet en profielen opslaat.
 ## Kritieke constraints
 
 - **Turso stream expiry**: HTTP streams sluiten na ~70s idle. Foto-downloads zijn gecapped op 20/profiel/run. DB session recovery zit in `app/scheduler.py` (`_refresh_db_if_needed`).
+- **Routes = `def`, niet `async def`**: elke DB-call is een synchrone HTTP-roundtrip naar Turso. In een `async def` blokkeert dat de hele event loop → de volledige site hangt bij één trage query. Sync `def` draait in FastAPI's threadpool. JSON-body via `body: dict = Body(...)` i.p.v. `await request.json()`. Enkel async laten als er echt iets ge-await wordt (Playwright, `request.form()`). De nav-indicator pollt `/status/running` (geen DB), niet `/status/data`.
 - **AVIF**: Pillow kan `.avif` niet decoderen → thumbnail = de 512×800-variant die a.rl.be zelf serveert (`/photos/512/800/rnl/...`), anders full-size URL.
 - **Foto-selector**: `PHOTO_LINK_SELECTOR` in `app/scraper/profile.py`. De site stapte ~24/11/2026 over van `data-fancybox="gallery"` naar `data-media-gallery`; de oude selector faalde stil (0 foto's per run). Krijgen runs plots 0 foto's → eerst deze selector checken.
 - **Foto's aanvullen**: knop op `/status` (`POST /photos/backfill`) → run_type `"photos"`: bezoekt profielen zonder foto's (ook gearchiveerd) + alle actieve, downloadt enkel ontbrekende foto's.

@@ -69,7 +69,7 @@ router = APIRouter()
 
 
 @router.get("/status", response_class=HTMLResponse)
-async def status_page(
+def status_page(
     request: Request,
     db: Session = Depends(get_db),
     user=Depends(require_login),
@@ -104,8 +104,17 @@ async def status_page(
     )
 
 
+@router.get("/status/running", response_class=JSONResponse)
+def status_running(user=Depends(require_login)):
+    """Lightweight poll for the nav scraper indicator — no DB access."""
+    if isinstance(user, RedirectResponse):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    from app.scheduler import scrape_is_running
+    return JSONResponse({"is_running": scrape_is_running()})
+
+
 @router.get("/status/data", response_class=JSONResponse)
-async def status_data(
+def status_data(
     db: Session = Depends(get_db),
     user=Depends(require_login),
 ):
@@ -152,7 +161,7 @@ async def status_data(
 
 
 @router.post("/scrape/start")
-async def start_scrape_now(user=Depends(require_login)):
+def start_scrape_now(user=Depends(require_login)):
     if isinstance(user, RedirectResponse):
         return user
     from app.scheduler import start_scrape_thread
@@ -161,7 +170,7 @@ async def start_scrape_now(user=Depends(require_login)):
 
 
 @router.post("/photos/backfill")
-async def start_photo_backfill(user=Depends(require_login)):
+def start_photo_backfill(user=Depends(require_login)):
     if isinstance(user, RedirectResponse):
         return user
     from app.scheduler import start_photo_backfill_thread
@@ -170,7 +179,7 @@ async def start_photo_backfill(user=Depends(require_login)):
 
 
 @router.post("/scrape/stop")
-async def stop_scrape_now(user=Depends(require_login)):
+def stop_scrape_now(user=Depends(require_login)):
     if isinstance(user, RedirectResponse):
         return user
     from app.scheduler import stop_scrape

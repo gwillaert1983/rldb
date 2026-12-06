@@ -145,7 +145,7 @@ def _load_persons(db: Session) -> list[Person]:
 
 
 @router.get("/bureaus", response_class=HTMLResponse)
-async def agency_list(
+def agency_list(
     request: Request,
     site: str = Query(""),
     status: str = Query("actief"),   # actief (on an overview) | verborgen | offline | alle
@@ -209,7 +209,7 @@ async def agency_list(
 
 
 @router.get("/bureaus/data", response_class=JSONResponse)
-async def agency_status(db: Session = Depends(get_db), user=Depends(require_login)):
+def agency_status(db: Session = Depends(get_db), user=Depends(require_login)):
     if isinstance(user, RedirectResponse):
         return JSONResponse({"error": "unauthorized"}, status_code=401)
     from app.scheduler import agency_is_running
@@ -244,7 +244,7 @@ def _heatmap(events) -> dict:
 
 
 @router.get("/bureaus/activiteit", response_class=HTMLResponse)
-async def agency_activity(
+def agency_activity(
     request: Request,
     dagen: int = Query(7),
     soort: str = Query(""),
@@ -325,7 +325,7 @@ async def agency_activity(
 
 
 @router.post("/bureaus/verversen")
-async def agency_refresh(user=Depends(require_login)):
+def agency_refresh(user=Depends(require_login)):
     if isinstance(user, RedirectResponse):
         return JSONResponse({"error": "unauthorized"}, status_code=401)
     from app.scheduler import start_agency_thread
@@ -343,7 +343,7 @@ def _person_or_none(db: Session, key: str) -> Person | None:
 
 
 @router.get("/bureaus/{key}", response_class=HTMLResponse)
-async def agency_detail(key: str, request: Request, db: Session = Depends(get_db), user=Depends(require_login)):
+def agency_detail(key: str, request: Request, db: Session = Depends(get_db), user=Depends(require_login)):
     if isinstance(user, RedirectResponse):
         return user
     person = _person_or_none(db, key)
@@ -384,7 +384,7 @@ async def agency_detail(key: str, request: Request, db: Session = Depends(get_db
 
 
 @router.post("/bureaus/{key}/favoriet")
-async def agency_favourite(key: str, db: Session = Depends(get_db), user=Depends(require_login)):
+def agency_favourite(key: str, db: Session = Depends(get_db), user=Depends(require_login)):
     if isinstance(user, RedirectResponse):
         return JSONResponse({"error": "unauthorized"}, status_code=401)
     person = _person_or_none(db, key)

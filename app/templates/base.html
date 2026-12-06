@@ -339,7 +339,7 @@
   // Scraper-indicator (all layouts)
   (function () {
     function refreshBadge() {
-      fetch('/status/data')
+      fetch('/status/running', { cache: 'no-store' })
         .then(r => r.ok ? r.json() : null)
         .then(d => {
           if (!d) return;

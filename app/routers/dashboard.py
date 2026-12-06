@@ -4,7 +4,7 @@ import pytz
 from datetime import datetime, timedelta
 from typing import List
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import case, cast, exists, func, or_, Integer as SAInteger
@@ -426,7 +426,7 @@ def _dropdown_values(db, archived_only=False, contacted_only=False, visited_only
 
 
 @router.get("/", response_class=HTMLResponse)
-async def profile_list(
+def profile_list(
     request: Request,
     page: int = Query(1, ge=1),
     q: str = Query(""),
@@ -546,7 +546,7 @@ async def profile_list(
 
 
 @router.get("/archived", response_class=HTMLResponse)
-async def archived_list(
+def archived_list(
     request: Request,
     page: int = Query(1, ge=1),
     q: str = Query(""),
@@ -621,7 +621,7 @@ async def archived_list(
 
 
 @router.get("/gecontacteerd", response_class=HTMLResponse)
-async def contacted_list(
+def contacted_list(
     request: Request,
     page: int = Query(1, ge=1),
     q: str = Query(""),
@@ -696,7 +696,7 @@ async def contacted_list(
 
 
 @router.get("/bezocht", response_class=HTMLResponse)
-async def visited_list(
+def visited_list(
     request: Request,
     page: int = Query(1, ge=1),
     q: str = Query(""),
@@ -774,7 +774,7 @@ async def visited_list(
 
 
 @router.get("/favorieten", response_class=HTMLResponse)
-async def favourite_list(
+def favourite_list(
     request: Request,
     page: int = Query(1, ge=1),
     q: str = Query(""),
@@ -849,7 +849,7 @@ async def favourite_list(
 
 
 @router.get("/duplicaten", response_class=HTMLResponse)
-async def duplicates_page(
+def duplicates_page(
     request: Request,
     db: Session = Depends(get_db),
     user=Depends(require_login),
@@ -908,7 +908,7 @@ async def duplicates_page(
 
 
 @router.get("/swipe", response_class=HTMLResponse)
-async def swipe_page(
+def swipe_page(
     request: Request,
     db: Session = Depends(get_db),
     user=Depends(require_login),
@@ -970,7 +970,7 @@ async def swipe_page(
 
 
 @router.get("/profiles/more", response_class=JSONResponse)
-async def profiles_more(
+def profiles_more(
     request: Request,
     page: int = Query(1, ge=1),
     pages: int = Query(1, ge=1, le=40),
@@ -1036,7 +1036,7 @@ async def profiles_more(
 
 
 @router.get("/profile/{profile_id}", response_class=HTMLResponse)
-async def profile_detail(
+def profile_detail(
     profile_id: str,
     request: Request,
     db: Session = Depends(get_db),
@@ -1092,7 +1092,7 @@ async def profile_detail(
 
 
 @router.post("/profile/{profile_id}/archive")
-async def toggle_archive(
+def toggle_archive(
     profile_id: str,
     db: Session = Depends(get_db),
     user=Depends(require_login),
@@ -1108,7 +1108,7 @@ async def toggle_archive(
 
 
 @router.post("/profile/{profile_id}/delete")
-async def delete_profile(
+def delete_profile(
     profile_id: str,
     db: Session = Depends(get_db),
     user=Depends(require_login),
@@ -1130,9 +1130,9 @@ async def delete_profile(
 
 
 @router.post("/profile/{profile_id}/contact")
-async def set_contact_status(
+def set_contact_status(
     profile_id: str,
-    request: Request,
+    body: dict = Body(...),
     db: Session = Depends(get_db),
     user=Depends(require_login),
 ):
@@ -1141,7 +1141,6 @@ async def set_contact_status(
     profile = db.query(Profile).filter(Profile.id == profile_id).first()
     if not profile:
         return JSONResponse({"error": "not found"}, status_code=404)
-    body = await request.json()
     set_val = bool(body.get("set", False))
     profile.is_contacted = set_val
     if set_val:
@@ -1159,9 +1158,9 @@ async def set_contact_status(
 
 
 @router.post("/profile/{profile_id}/visit")
-async def add_visit(
+def add_visit(
     profile_id: str,
-    request: Request,
+    body: dict = Body(...),
     db: Session = Depends(get_db),
     user=Depends(require_login),
 ):
@@ -1170,7 +1169,6 @@ async def add_visit(
     profile = db.query(Profile).filter(Profile.id == profile_id).first()
     if not profile:
         return JSONResponse({"error": "not found"}, status_code=404)
-    body = await request.json()
     set_val = body.get("set", True)
 
     if not set_val:
@@ -1206,7 +1204,7 @@ async def add_visit(
 
 
 @router.delete("/profile/{profile_id}/visit/{visit_id}")
-async def delete_visit(
+def delete_visit(
     profile_id: str,
     visit_id: int,
     db: Session = Depends(get_db),
@@ -1228,9 +1226,9 @@ async def delete_visit(
 
 
 @router.post("/profile/{profile_id}/favourite")
-async def toggle_favourite(
+def toggle_favourite(
     profile_id: str,
-    request: Request,
+    body: dict = Body(...),
     db: Session = Depends(get_db),
     user=Depends(require_login),
 ):
@@ -1239,21 +1237,19 @@ async def toggle_favourite(
     profile = db.query(Profile).filter(Profile.id == profile_id).first()
     if not profile:
         return JSONResponse({"error": "not found"}, status_code=404)
-    body = await request.json()
     profile.is_favourite = bool(body.get("set", False))
     db.commit()
     return JSONResponse({"ok": True})
 
 
 @router.post("/profiles/bulk-delete")
-async def bulk_delete_profiles(
-    request: Request,
+def bulk_delete_profiles(
+    body: dict = Body(...),
     db: Session = Depends(get_db),
     user=Depends(require_login),
 ):
     if isinstance(user, RedirectResponse):
         return JSONResponse({"error": "unauthorized"}, status_code=401)
-    body = await request.json()
     ids = body.get("ids", [])
     if not ids:
         return JSONResponse({"deleted": 0})
@@ -1264,14 +1260,13 @@ async def bulk_delete_profiles(
 
 
 @router.post("/profiles/bulk-restore")
-async def bulk_restore_profiles(
-    request: Request,
+def bulk_restore_profiles(
+    body: dict = Body(...),
     db: Session = Depends(get_db),
     user=Depends(require_login),
 ):
     if isinstance(user, RedirectResponse):
         return JSONResponse({"error": "unauthorized"}, status_code=401)
-    body = await request.json()
     ids = body.get("ids", [])
     if not ids:
         return JSONResponse({"restored": 0})

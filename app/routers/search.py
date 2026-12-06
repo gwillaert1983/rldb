@@ -110,7 +110,7 @@ def _fmt_run(r: ScrapeRun) -> dict:
 # ---------------------------------------------------------------------------
 
 @router.get("/zoeken", response_class=HTMLResponse)
-async def search_page(
+def search_page(
     request: Request,
     db=Depends(get_db),
     user=Depends(require_login),
@@ -213,7 +213,7 @@ async def create_saved_search(
 
 
 @router.delete("/zoeken/{search_id}")
-async def delete_saved_search(
+def delete_saved_search(
     search_id: str,
     db=Depends(get_db),
     user=Depends(require_login),
@@ -229,7 +229,7 @@ async def delete_saved_search(
 
 
 @router.post("/zoeken/{search_id}/toggle")
-async def toggle_saved_search(
+def toggle_saved_search(
     search_id: str,
     db=Depends(get_db),
     user=Depends(require_login),
@@ -245,7 +245,7 @@ async def toggle_saved_search(
 
 
 @router.post("/zoeken/{search_id}/start")
-async def run_saved_search_now(
+def run_saved_search_now(
     search_id: str,
     db=Depends(get_db),
     user=Depends(require_login),
@@ -339,7 +339,7 @@ async def get_cities(
 
 
 @router.get("/zoeken/status", response_class=JSONResponse)
-async def search_status(
+def search_status(
     db=Depends(get_db),
     user=Depends(require_login),
 ):
@@ -362,7 +362,7 @@ async def search_status(
 
 
 @router.post("/zoeken/stop")
-async def stop_search(user=Depends(require_login)):
+def stop_search(user=Depends(require_login)):
     if isinstance(user, RedirectResponse):
         return user
     from app.scheduler import stop_scrape
