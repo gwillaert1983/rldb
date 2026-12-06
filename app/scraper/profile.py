@@ -137,14 +137,7 @@ async def scrape_profile(context: BrowserContext, url: str) -> RawProfileData:
             or _first_rate(data.extra_data.get("price_outcall", ""))
         )
 
-        # Photos: use fancybox gallery href (full resolution, always in static HTML)
-        seen: set[str] = set()
-        links = await page.locator("a[data-fancybox='gallery']").all()
-        for link in links:
-            href = await link.get_attribute("href") or ""
-            if href and PHOTO_HOST in href and "/photos/" in href and href not in seen:
-                seen.add(href)
-                data.photo_urls.append(href)
+        data.photo_urls = await _extract_photo_urls(page)
 
         # All advertisement URLs (for archiving)
         ad_urls = await _find_all_ad_urls(page)
@@ -157,6 +150,40 @@ async def scrape_profile(context: BrowserContext, url: str) -> RawProfileData:
             data.ad_details[ad_urls[0]] = ad_info
 
         return data
+    finally:
+        await page.close()
+
+
+# Gallery links (full resolution, in static HTML). The site switched from fancybox
+# (`data-fancybox="gallery"`) to `data-media-gallery` around 2026-11-24; the old
+# selector silently matched nothing, so keep both and filter on the photo host.
+PHOTO_LINK_SELECTOR = "a[data-fancybox='gallery'], a[data-media-gallery], a[data-gallery='#gallery-article']"
+
+
+async def _extract_photo_urls(page) -> list[str]:
+    hrefs = await page.eval_on_selector_all(
+        PHOTO_LINK_SELECTOR, "els => els.map(e => e.getAttribute('href') || '')"
+    )
+    seen: set[str] = set()
+    urls: list[str] = []
+    for href in hrefs:
+        if href and PHOTO_HOST in href and "/photos/" in href and href not in seen:
+            seen.add(href)
+            urls.append(href)
+    if not urls:
+        logger.info("Geen foto's gevonden op %s", page.url)
+    return urls
+
+
+async def scrape_profile_photos(context: BrowserContext, url: str) -> list[str] | None:
+    """Lightweight: only the photo URLs of a profile page. None if the page is gone."""
+    page = await context.new_page()
+    try:
+        resp = await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        if resp is not None and resp.status in (404, 410):
+            return None
+        await handle_age_gate(page)
+        return await _extract_photo_urls(page)
     finally:
         await page.close()
 

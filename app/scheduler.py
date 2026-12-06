@@ -96,6 +96,18 @@ def start_search_thread(
     return True
 
 
+def start_photo_backfill_thread() -> bool:
+    """Walk profiles and download photos that are missing. Returns False if busy."""
+    global _active_thread, _active_thread_type
+    if scrape_is_running():
+        return False
+    _stop_event.clear()
+    _active_thread_type = "photos"
+    _active_thread = threading.Thread(target=lambda: asyncio.run(_async_photo_backfill_job()), daemon=True)
+    _active_thread.start()
+    return True
+
+
 def get_active_thread_type() -> str:
     return _active_thread_type
 
@@ -151,6 +163,9 @@ def _scheduled_scrape_job():
         windows = [1, 1, 1, 1]
     if not windows[slot]:
         logger.info("Scrape overgeslagen: venster %d:00–%d:00 uitgeschakeld", slot * 6, (slot + 1) * 6)
+        return
+    if scrape_is_running():
+        logger.info("Geplande scrape overgeslagen: er loopt al een %s-run", _active_thread_type)
         return
     run_scrape_job()
 
@@ -384,6 +399,101 @@ async def _async_scrape_job():
         run.status = ScrapeStatus.failed
         run.error_message = str(e)
         logger.exception("Scrape job gefaald")
+    finally:
+        run.finished_at = datetime.utcnow()
+        try:
+            db.commit()
+        except Exception:
+            pass
+        db.close()
+
+
+async def _async_photo_backfill_job():
+    """Visit profiles and fill in photos that were never downloaded.
+
+    Order: profiles without any photo first (active, then archived), then all other
+    active profiles. Archived profiles that already have photos are skipped — too
+    many to revisit and they're not being followed anymore.
+    """
+    from sqlalchemy import exists
+    from app.models import Photo, Profile, ScrapeRun, ScrapeStatus
+    from app.scraper import add_missing_photos
+    from app.scraper.browser import managed_browser
+    from app.scraper.profile import scrape_profile_photos
+
+    db = SessionLocal()
+    run = ScrapeRun(started_at=datetime.utcnow(), status=ScrapeStatus.running, run_type="photos")
+    db.add(run)
+    db.commit()
+    run_id = run.id
+
+    has_photo = exists().where(Photo.profile_id == Profile.id)
+    no_photo = (
+        db.query(Profile.id, Profile.source_url)
+        .filter(~has_photo)
+        .order_by(Profile.is_archived.asc(), Profile.last_scraped.desc())
+        .all()
+    )
+    active_with_photo = (
+        db.query(Profile.id, Profile.source_url)
+        .filter(has_photo, Profile.is_archived == False)
+        .order_by(Profile.last_scraped.desc())
+        .all()
+    )
+    targets = [(pid, url) for pid, url in no_photo + active_with_photo if url]
+    run.profiles_found = len(targets)
+    db.commit()
+    logger.info("Foto-aanvulrun gestart (id=%s): %d profielen", run_id, len(targets))
+
+    def _recover(current_db, error: Exception):
+        if "stream" not in str(error).lower():
+            try:
+                current_db.rollback()
+                return current_db
+            except Exception:
+                pass
+        logger.warning("Turso stream verlopen — sessie opnieuw aanmaken")
+        try:
+            current_db.close()
+        except Exception:
+            pass
+        return SessionLocal()
+
+    try:
+        async with managed_browser() as context:
+            for profile_id, url in targets:
+                if _stop_event.is_set():
+                    run.status = ScrapeStatus.stopped
+                    break
+                run.profiles_processed = (run.profiles_processed or 0) + 1
+                try:
+                    db.commit()  # persist progress + release connection before page load
+                    photo_urls = await scrape_profile_photos(context, url)
+                    if photo_urls is None:
+                        run.profiles_skipped = (run.profiles_skipped or 0) + 1  # page gone
+                        continue
+                    added = await add_missing_photos(db, profile_id, photo_urls, run)
+                    if added:
+                        run.profiles_updated = (run.profiles_updated or 0) + 1
+                        logger.info("  +%d foto's: %s", added, url)
+                except Exception as e:
+                    logger.warning("Foto's aanvullen mislukt voor %s: %s", url, e)
+                    db = _recover(db, e)
+                    try:
+                        run = db.query(ScrapeRun).filter_by(id=run_id).first()
+                    except Exception:
+                        pass
+
+        if run.status == ScrapeStatus.running:
+            run.status = ScrapeStatus.completed
+        logger.info(
+            "Foto-aanvulrun klaar: %d profielen bekeken, %d aangevuld, %d foto's",
+            run.profiles_processed or 0, run.profiles_updated or 0, run.photos_downloaded or 0,
+        )
+    except Exception as e:
+        run.status = ScrapeStatus.failed
+        run.error_message = str(e)
+        logger.exception("Foto-aanvulrun gefaald")
     finally:
         run.finished_at = datetime.utcnow()
         try:

@@ -11,6 +11,13 @@
       class="bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed px-4 py-1.5 rounded-lg text-sm font-medium transition">
       {% if is_running %}Bezig…{% else %}Nu scrapen{% endif %}
     </button>
+    <button id="photos-btn"
+      onclick="startPhotoBackfill()"
+      {% if is_running %}disabled{% endif %}
+      title="Loopt profielen af en haalt foto's op die nog ontbreken"
+      class="bg-gray-800 hover:bg-gray-700 border border-gray-700 disabled:opacity-40 disabled:cursor-not-allowed px-4 py-1.5 rounded-lg text-sm font-medium text-gray-200 transition">
+      Foto's aanvullen
+    </button>
     <button id="stop-btn"
       onclick="stopScrape()"
       {% if not is_running %}style="display:none"{% endif %}
@@ -29,7 +36,7 @@
     <div class="flex items-center justify-between text-xs text-gray-500 mb-2">
       <span class="flex items-center gap-1.5">
         <span class="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse inline-block"></span>
-        Scrape actief
+        {% if last_run and last_run.run_type == 'photos' %}Foto's aanvullen{% else %}Scrape actief{% endif %}
       </span>
       <span id="progress-text">{{ processed }} / {{ found }}</span>
     </div>
@@ -173,7 +180,7 @@
       {% set _ongew = [0, _proc - (run.profiles_new or 0) - (run.profiles_updated or 0) - (run.profiles_skipped or 0)] | max %}
       <tr class="{{ gid }}-row {% if not group.is_today %}hidden{% endif %} border-b border-gray-800/50 hover:bg-gray-800/20 transition"
           id="run-{{ run.id }}">
-        <td class="px-4 py-2.5 text-gray-300 text-sm">{{ run.started_at | to_local('%H:%M') }}</td>
+        <td class="px-4 py-2.5 text-gray-300 text-sm">{{ run.started_at | to_local('%H:%M') }}{% if run.run_type == 'photos' %}<span class="ml-2 text-xs text-gray-500">foto's</span>{% elif run.run_type == 'search' %}<span class="ml-2 text-xs text-gray-500">zoek</span>{% endif %}</td>
         <td class="px-4 py-2.5">
           <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium
             {{ 'bg-green-900/40 text-green-400' if run.status.value == 'completed' else
@@ -274,6 +281,7 @@ async function poll() {
     const startBtn = document.getElementById('scrape-btn');
     const stopBtn  = document.getElementById('stop-btn');
     startBtn.disabled = d.is_running;
+    document.getElementById('photos-btn').disabled = d.is_running;
     startBtn.textContent = d.is_running ? 'Bezig…' : 'Nu scrapen';
     stopBtn.style.display = d.is_running ? '' : 'none';
 
@@ -316,6 +324,15 @@ async function startScrape() {
   document.getElementById('scrape-btn').textContent = 'Starten…';
   await fetch('/scrape/start', { method: 'POST' });
   // Reload so the new run row exists in the HTML before live polling starts
+  setTimeout(() => location.reload(), 800);
+}
+
+async function startPhotoBackfill() {
+  const btn = document.getElementById('photos-btn');
+  btn.disabled = true;
+  btn.textContent = 'Starten…';
+  document.getElementById('scrape-btn').disabled = true;
+  await fetch('/photos/backfill', { method: 'POST' });
   setTimeout(() => location.reload(), 800);
 }
 

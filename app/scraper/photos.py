@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import re
 from io import BytesIO
 from pathlib import Path
 
@@ -17,7 +18,18 @@ MIME_TO_EXT = {
     "image/png": ".png",
     "image/webp": ".webp",
     "image/gif": ".gif",
+    "image/avif": ".avif",
 }
+
+# Site photo URLs look like https://a.rl.be/photos/<w>/<h>/<mode>/<id>/<name>.avif;
+# the site serves any size, so use its own 512x800 rendition as our thumbnail.
+_SIZED_URL = re.compile(r"(/photos/)\d+/\d+/[a-z]+/")
+
+
+def _site_thumb_url(url: str) -> str | None:
+    if not _SIZED_URL.search(url):
+        return None
+    return _SIZED_URL.sub(r"\g<1>512/800/rnl/", url, count=1)
 
 
 async def download_and_upload_photo(url: str, profile_id: str, position: int) -> dict:
@@ -43,10 +55,24 @@ async def download_and_upload_photo(url: str, profile_id: str, position: int) ->
         img.save(buf, format=img_format)
         thumb_r2_url = upload_bytes(buf.getvalue(), thumb_key, content_type)
     except Exception as e:
-        logger.warning("Thumbnail aanmaken mislukt: %s", e)
+        # Pillow can't decode AVIF (what the site serves now) → use the site's own
+        # smaller rendition instead of the full-size image as thumbnail.
         w, h = 0, 0
-        thumb_key = key
-        thumb_r2_url = r2_url
+        site_thumb = _site_thumb_url(url)
+        thumb_r2_url = None
+        if site_thumb:
+            try:
+                async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
+                    tr = await client.get(site_thumb)
+                    tr.raise_for_status()
+                thumb_ct = tr.headers.get("content-type", content_type).split(";")[0].strip()
+                thumb_r2_url = upload_bytes(tr.content, thumb_key, thumb_ct)
+            except Exception as te:
+                logger.warning("Site-thumbnail ophalen mislukt (%s): %s", site_thumb, te)
+        else:
+            logger.warning("Thumbnail aanmaken mislukt: %s", e)
+        if thumb_r2_url is None:  # last resort: full-size image doubles as thumbnail
+            thumb_key, thumb_r2_url = key, r2_url
 
     return {
         "r2_key": key,

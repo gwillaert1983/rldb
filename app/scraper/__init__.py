@@ -149,3 +149,29 @@ async def upsert_profile(db: Session, data: RawProfileData, run: ScrapeRun) -> t
 
     db.commit()
     return is_new, is_changed
+
+
+async def add_missing_photos(
+    db: Session, profile_id: str, photo_urls: list[str], run: ScrapeRun, limit: int = 60
+) -> int:
+    """Download photos of `photo_urls` that this profile doesn't have yet.
+
+    Touches nothing else on the profile. Same two-phase pattern as upsert_profile:
+    no DB connection is held while downloading (Turso stream expiry).
+    """
+    existing = {
+        row[0] for row in db.query(Photo.source_url).filter(Photo.profile_id == profile_id).all()
+    }
+    next_position = len(existing)
+    new_urls = [u for u in photo_urls if u not in existing][:limit]
+    db.commit()
+    if not new_urls:
+        return 0
+
+    downloaded = await _download_new_photos(profile_id, new_urls)
+
+    for i, (url, photo_data) in enumerate(downloaded):
+        db.add(Photo(profile_id=profile_id, source_url=url, position=next_position + i, **photo_data))
+    run.photos_downloaded = (run.photos_downloaded or 0) + len(downloaded)
+    db.commit()
+    return len(downloaded)

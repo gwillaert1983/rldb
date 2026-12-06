@@ -157,6 +157,15 @@ async def start_scrape_now(user=Depends(require_login)):
     return JSONResponse({"status": "started" if started else "already_running"})
 
 
+@router.post("/photos/backfill")
+async def start_photo_backfill(user=Depends(require_login)):
+    if isinstance(user, RedirectResponse):
+        return user
+    from app.scheduler import start_photo_backfill_thread
+    started = start_photo_backfill_thread()
+    return JSONResponse({"status": "started" if started else "already_running"})
+
+
 @router.post("/scrape/stop")
 async def stop_scrape_now(user=Depends(require_login)):
     if isinstance(user, RedirectResponse):

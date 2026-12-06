@@ -15,7 +15,9 @@ Privé dashboard dat redlights.be scrapet en profielen opslaat.
 ## Kritieke constraints
 
 - **Turso stream expiry**: HTTP streams sluiten na ~70s idle. Foto-downloads zijn gecapped op 20/profiel/run. DB session recovery zit in `app/scheduler.py` (`_refresh_db_if_needed`).
-- **AVIF**: Pillow kan `.avif` niet decoderen → fallback naar full-size URL als thumbnail.
+- **AVIF**: Pillow kan `.avif` niet decoderen → thumbnail = de 512×800-variant die a.rl.be zelf serveert (`/photos/512/800/rnl/...`), anders full-size URL.
+- **Foto-selector**: `PHOTO_LINK_SELECTOR` in `app/scraper/profile.py`. De site stapte ~24/11/2026 over van `data-fancybox="gallery"` naar `data-media-gallery`; de oude selector faalde stil (0 foto's per run). Krijgen runs plots 0 foto's → eerst deze selector checken.
+- **Foto's aanvullen**: knop op `/status` (`POST /photos/backfill`) → run_type `"photos"`: bezoekt profielen zonder foto's (ook gearchiveerd) + alle actieve, downloadt enkel ontbrekende foto's.
 - **`extra_data`**: JSON opgeslagen als TEXT in SQLite (niet JSONB). Filtering via ILIKE op de JSON-tekst.
 - **Paginatie**: Gebruikt JS `goToPage()` + `URLSearchParams` omdat multi-select herhaalde URL params genereert die niet in Jinja2 `<a href>` links passen.
 - **Advertentie scraping**: Ad-pagina's worden gescraped voor beschrijving, locatie en publicatiedatum. Alleen NIEUWE ad URLs (niet eerder in DB gezien) worden bezocht — bestaande ads worden overgeslagen. Logica in `app/scheduler.py` na `scrape_profile()`; `scrape_ad_page()` opent een nieuwe Playwright page per ad-URL.
