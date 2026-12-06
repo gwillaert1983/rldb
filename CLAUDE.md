@@ -33,6 +33,7 @@ App draait op `localhost:8000`.
 - **Layout**: Topnavbar (active link via `request.url.path`) + scraper-badge (groen pulserende dot via 15s polling)
 - **Dashboard**: Links een vaste sidebar (filters altijd zichtbaar, 208px), rechts het profiel-grid/lijst
 - **Filters**: Dynamische dropdowns — alleen waarden die effectief in DB bestaan. Provincie filter via `PROVINCE_CITIES` in `dashboard.py` (volledige Belgische gemeentelijst). Persistentie via localStorage + auto-redirect op kale `/`
+- **Lijstpositie**: `<main>` is de scrollcontainer (niet window), dus de browser herstelt niets zelf. Dashboard bewaart `{url, pages, scroll, ids, lastId}` in sessionStorage (`rldb:list`) en herstelt via `/profiles/more?page=2&pages=N`. Detailpagina gebruikt `ids` voor vorige/volgende en logt archiveer/fav-acties in `rldb:changes`. Grid-kaart en lijstrij delen `data-card="<id>"` (geen `id=`). Niet terug `location.reload()` op `pageshow` zetten.
 - **Status**: Live voortgangsbalk (profiles_processed / profiles_found) via 5s polling op `/status/data`
 
 ## Bestandsstructuur

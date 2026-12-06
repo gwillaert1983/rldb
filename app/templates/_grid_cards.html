@@ -1,24 +1,26 @@
 {% for profile in profiles %}
 {% set ex = profile.extra_data | from_json %}
-<div id="card-{{ profile.id }}"
-     class="relative group bg-gray-900 border border-gray-800 rounded-xl overflow-hidden hover:border-gray-600 hover:shadow-lg hover:shadow-black/30 transition cursor-pointer"
-     onclick="if(!event.defaultPrevented) location.href='/profile/{{ profile.id }}'">
+{% set name = profile.display_name or profile.username or '—' %}
+<div data-card="{{ profile.id }}"
+     class="profile-card relative group bg-gray-900 border border-gray-800 rounded-xl overflow-hidden hover:border-gray-600 transition">
+  {# Stretched link: real <a> so Cmd/middle-click, keyboard and "open in new tab" work #}
+  <a href="/profile/{{ profile.id }}" data-profile-link="{{ profile.id }}"
+     class="absolute inset-0 z-[1] rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+     aria-label="{{ name }}"></a>
   {% if profile.photos %}
   <div class="aspect-[3/4] overflow-hidden bg-gray-800">
     <img src="{{ profile.photos[0].thumbnail_r2_url }}"
-         alt="{{ profile.display_name or profile.username }}"
+         alt=""
          class="w-full h-full object-cover group-hover:scale-105 transition duration-300"
          loading="lazy">
   </div>
   {% else %}
   <div class="aspect-[3/4] bg-gray-800 flex items-center justify-center">
-    <span class="text-gray-700 text-xs">—</span>
+    <span class="text-gray-600 text-xs">Geen foto</span>
   </div>
   {% endif %}
   <div class="p-2">
-    <div class="font-medium text-xs text-white truncate leading-snug">
-      {{ profile.display_name or profile.username or '—' }}
-    </div>
+    <div class="font-medium text-xs text-white truncate leading-snug">{{ name }}</div>
     <div class="text-xs text-gray-500 truncate mt-0.5 leading-snug">
       {{ ex.get('age', '') }}{% if ex.get('age') and ex.get('nationality') %} · {% endif %}{{ ex.get('nationality', '') }}
     </div>
@@ -33,22 +35,22 @@
     {% endif %}
   </div>
   {% if profile.is_archived %}
-  <label onclick="event.preventDefault()" class="absolute top-1.5 left-1.5 z-10 cursor-pointer">
+  <label class="absolute top-1 left-1 z-10 cursor-pointer w-7 h-7 flex items-center justify-center">
     <input type="checkbox" class="profile-checkbox w-4 h-4 accent-blue-500 cursor-pointer"
-           data-id="{{ profile.id }}" onchange="toggleSelect('{{ profile.id }}', this.checked)">
+           data-id="{{ profile.id }}" onchange="toggleSelect('{{ profile.id }}', this.checked)"
+           aria-label="Selecteer {{ name }}">
   </label>
   {% else %}
-  <button onclick="event.preventDefault(); toggleFav('{{ profile.id }}', {{ 'true' if profile.is_favourite else 'false' }})"
-          class="absolute top-1.5 left-1.5 transition
-                 bg-black/70 rounded-full w-5 h-5 flex items-center justify-center
-                 text-xs leading-none
-                 {{ 'text-yellow-400' if profile.is_favourite else 'text-gray-400/50 hover:text-yellow-400' }}"
-          title="{{ 'Verwijder uit favorieten' if profile.is_favourite else 'Toevoegen aan favorieten' }}">★</button>
-  <button onclick="event.preventDefault(); archiveProfile('{{ profile.id }}')"
-          class="absolute top-1.5 right-1.5 opacity-40 hover:opacity-100 transition
-                 bg-black/70 rounded-full w-5 h-5 flex items-center justify-center
-                 text-gray-400 hover:text-orange-400 text-xs leading-none"
-          title="Archiveren">✕</button>
+  <button type="button" data-fav-btn="{{ profile.id }}" data-fav="{{ '1' if profile.is_favourite else '0' }}"
+          onclick="toggleFav('{{ profile.id }}', this.dataset.fav === '1')"
+          class="absolute top-1 left-1 z-10 w-7 h-7 flex items-center justify-center rounded-full bg-black/60 text-sm leading-none transition
+                 {{ 'text-yellow-400' if profile.is_favourite else 'text-gray-400/60 hover:text-yellow-400' }}"
+          title="{{ 'Verwijder uit favorieten' if profile.is_favourite else 'Toevoegen aan favorieten' }}"
+          aria-label="{{ 'Verwijder uit favorieten' if profile.is_favourite else 'Toevoegen aan favorieten' }}">★</button>
+  <button type="button" onclick="archiveProfile('{{ profile.id }}')"
+          class="absolute top-1 right-1 z-10 w-7 h-7 flex items-center justify-center rounded-full bg-black/60 text-xs leading-none transition
+                 text-gray-400 opacity-60 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 hover:text-orange-400"
+          title="Archiveren" aria-label="Archiveer {{ name }}">✕</button>
   {% endif %}
 </div>
 {% endfor %}

@@ -973,6 +973,7 @@ async def swipe_page(
 async def profiles_more(
     request: Request,
     page: int = Query(1, ge=1),
+    pages: int = Query(1, ge=1, le=40),
     q: str = Query(""),
     gender: str = Query(""),
     location: str = Query(""),
@@ -1022,10 +1023,11 @@ async def profiles_more(
         query.options(selectinload(Profile.photos))
         .order_by(Profile.last_scraped.desc())
         .offset((page - 1) * PAGE_SIZE)
-        .limit(PAGE_SIZE)
+        .limit(PAGE_SIZE * pages)
         .all()
     )
-    has_more = page * PAGE_SIZE < total
+    # `pages` > 1 lets the client restore several infinite-scroll pages at once
+    has_more = (page - 1 + pages) * PAGE_SIZE < total
 
     grid_html = templates.env.get_template("_grid_cards.html").render(profiles=profiles, visited_view=bool(visited_only))
     list_html = templates.env.get_template("_list_rows.html").render(profiles=profiles, visited_view=bool(visited_only))

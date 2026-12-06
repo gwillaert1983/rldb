@@ -334,58 +334,7 @@
 
     <!-- ── Rasterweergave ── -->
     <div id="view-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-      {% for profile in profiles %}
-      {% set ex = profile.extra_data | from_json %}
-      <div id="card-{{ profile.id }}"
-           class="relative group bg-gray-900 border border-gray-800 rounded-xl overflow-hidden hover:border-gray-600 hover:shadow-lg hover:shadow-black/30 transition cursor-pointer"
-           onclick="if(!event.defaultPrevented) location.href='/profile/{{ profile.id }}'">
-        {% if profile.photos %}
-        <div class="aspect-[3/4] overflow-hidden bg-gray-800">
-          <img src="{{ profile.photos[0].thumbnail_r2_url }}"
-               alt="{{ profile.display_name or profile.username }}"
-               class="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-               loading="lazy">
-        </div>
-        {% else %}
-        <div class="aspect-[3/4] bg-gray-800 flex items-center justify-center">
-          <span class="text-gray-700 text-xs">—</span>
-        </div>
-        {% endif %}
-        <div class="p-2">
-          <div class="font-medium text-xs text-white truncate leading-snug">
-            {{ profile.display_name or profile.username or '—' }}
-          </div>
-          <div class="text-xs text-gray-500 truncate mt-0.5 leading-snug">
-            {{ ex.get('age', '') }}{% if ex.get('age') and ex.get('nationality') %} · {% endif %}{{ ex.get('nationality', '') }}
-          </div>
-          {% if profile.location %}
-          <div class="text-xs text-gray-600 truncate leading-snug">{{ profile.location }}</div>
-          {% endif %}
-          {% if visited_view and profile.visits %}
-          {% set ns = namespace(total=0) %}{% for v in profile.visits %}{% set ns.total = ns.total + (v.amount or 0) + (v.hotel_cost or 0) + (v.extra_cost or 0) %}{% endfor %}
-          {% if ns.total > 0 %}<div class="text-xs font-mono text-purple-400 mt-0.5 leading-snug">€ {{ "%.0f"|format(ns.total) }}</div>{% endif %}
-          {% endif %}
-        </div>
-        {% if profile.is_archived %}
-        <label onclick="event.preventDefault()" class="absolute top-1.5 left-1.5 z-10 cursor-pointer">
-          <input type="checkbox" class="profile-checkbox w-4 h-4 accent-blue-500 cursor-pointer"
-                 data-id="{{ profile.id }}" onchange="toggleSelect('{{ profile.id }}', this.checked)">
-        </label>
-        {% else %}
-        <button onclick="event.preventDefault(); toggleFav('{{ profile.id }}', {{ 'true' if profile.is_favourite else 'false' }})"
-                class="absolute top-1.5 left-1.5 transition
-                       bg-black/70 rounded-full w-5 h-5 flex items-center justify-center
-                       text-xs leading-none
-                       {{ 'text-yellow-400' if profile.is_favourite else 'text-gray-400/50 hover:text-yellow-400' }}"
-                title="{{ 'Verwijder uit favorieten' if profile.is_favourite else 'Toevoegen aan favorieten' }}">★</button>
-        <button onclick="event.preventDefault(); archiveProfile('{{ profile.id }}')"
-                class="absolute top-1.5 right-1.5 opacity-40 hover:opacity-100 transition
-                       bg-black/70 rounded-full w-5 h-5 flex items-center justify-center
-                       text-gray-400 hover:text-orange-400 text-xs leading-none"
-                title="Archiveren">✕</button>
-        {% endif %}
-      </div>
-      {% endfor %}
+      {% include "_grid_cards.html" %}
     </div>
 
     <!-- ── Lijstweergave ── -->
@@ -405,49 +354,7 @@
             </tr>
           </thead>
           <tbody>
-            {% for profile in profiles %}
-            {% set ex = profile.extra_data | from_json %}
-            <tr id="card-{{ profile.id }}"
-                class="border-b border-gray-800/50 hover:bg-gray-800/30 transition cursor-pointer"
-                onclick="location.href='/profile/{{ profile.id }}'">
-              <td class="pl-3 py-2">
-                {% if profile.photos %}
-                <img src="{{ profile.photos[0].thumbnail_r2_url }}"
-                     alt="{{ profile.display_name or profile.username }}"
-                     class="w-9 h-11 object-cover rounded-lg">
-                {% else %}
-                <div class="w-9 h-11 bg-gray-800 rounded-lg"></div>
-                {% endif %}
-              </td>
-              <td class="px-3 py-2">
-                <div class="text-white text-sm font-medium leading-snug">{{ profile.display_name or profile.username or '—' }}</div>
-                {% if visited_view and profile.visits %}
-                {% set ns = namespace(total=0) %}{% for v in profile.visits %}{% set ns.total = ns.total + (v.amount or 0) + (v.hotel_cost or 0) + (v.extra_cost or 0) %}{% endfor %}
-                {% if ns.total > 0 %}<div class="text-xs font-mono text-purple-400">€ {{ "%.0f"|format(ns.total) }}</div>{% endif %}
-                {% endif %}
-              </td>
-              <td class="px-3 py-2 text-gray-400 text-xs">{{ ex.get('age', '—') }}</td>
-              <td class="px-3 py-2 text-gray-400 text-xs truncate max-w-[90px]">{{ ex.get('nationality', '—') }}</td>
-              <td class="px-3 py-2 text-gray-400 text-xs">{{ profile.location or '—' }}</td>
-              <td class="px-3 py-2 text-gray-400 font-mono text-xs">{{ profile.phone or '—' }}</td>
-              <td class="px-3 py-2 text-right text-gray-600 text-xs">
-                {{ profile.last_scraped | to_local('%d/%m/%y') if profile.last_scraped else '—' }}
-              </td>
-              <td class="px-2 py-2 text-center" onclick="event.stopPropagation()">
-                {% if profile.is_archived %}
-                <input type="checkbox" class="profile-checkbox w-3.5 h-3.5 accent-blue-500 cursor-pointer"
-                       data-id="{{ profile.id }}" onchange="toggleSelect('{{ profile.id }}', this.checked)">
-                {% else %}
-                <button onclick="toggleFav('{{ profile.id }}', {{ 'true' if profile.is_favourite else 'false' }})"
-                        class="{{ 'text-yellow-400' if profile.is_favourite else 'text-gray-700 hover:text-yellow-400' }} transition text-sm leading-none mr-1.5"
-                        title="{{ 'Verwijder uit favorieten' if profile.is_favourite else 'Toevoegen aan favorieten' }}">★</button>
-                <button onclick="archiveProfile('{{ profile.id }}')"
-                        class="text-gray-700 hover:text-orange-400 transition text-sm leading-none"
-                        title="Archiveren">✕</button>
-                {% endif %}
-              </td>
-            </tr>
-            {% endfor %}
+            {% include "_list_rows.html" %}
           </tbody>
         </table>
       </div>
@@ -501,6 +408,23 @@
   <button onclick="clearSelection()" class="text-gray-500 hover:text-gray-300 transition text-xs ml-1">✕</button>
 </div>
 
+<!-- Toast (archiveren/favoriet met ongedaan maken) -->
+<div id="toast" role="status" aria-live="polite"
+     class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50
+            bg-gray-800 border border-gray-700 rounded-xl shadow-2xl shadow-black/50
+            pl-4 pr-2 py-2 flex items-center gap-3 whitespace-nowrap text-sm">
+  <span id="toast-msg" class="text-gray-200"></span>
+  <button id="toast-undo" type="button"
+          class="text-blue-400 hover:text-blue-300 font-medium px-2 py-1 rounded-lg hover:bg-gray-700 transition">
+    Ongedaan maken
+  </button>
+</div>
+
+<style>
+  .profile-card.is-last-viewed { box-shadow: 0 0 0 2px rgb(59 130 246 / .8); }
+  tr.profile-card.is-last-viewed { box-shadow: inset 3px 0 0 rgb(59 130 246); background: rgb(59 130 246 / .08); }
+</style>
+
 <script>
 // --- Weergave toggle ---
 function setView(v) {
@@ -527,33 +451,88 @@ function setView(v) {
 setView(localStorage.getItem('dashboardView') || 'grid');
 
 // --- Archiveren / herstellen / verwijderen ---
+// Grid card and list row share data-card="<id>"; act on both so the views never drift apart.
+const _cards = id => document.querySelectorAll('[data-card="' + id + '"]');
+
+// Remove a profile from both views; returns an undo function that puts it back in place.
 function _removeCard(profileId) {
-  const card = document.getElementById('card-' + profileId);
-  if (card) {
-    card.style.transition = 'opacity 0.2s';
-    card.style.opacity = '0';
-    setTimeout(() => { card.remove(); selectedIds.delete(profileId); updateSelectionBar(); }, 200);
-  }
+  const removed = [];
+  _cards(profileId).forEach(el => {
+    removed.push({ el, parent: el.parentNode, next: el.nextSibling });
+    el.style.transition = 'opacity 0.2s';
+    el.style.opacity = '0';
+    setTimeout(() => el.remove(), 200);
+  });
+  selectedIds.delete(profileId);
+  updateSelectionBar();
+  return () => removed.forEach(({ el, parent, next }) => {
+    el.style.opacity = '';
+    el.style.transform = '';
+    parent.insertBefore(el, next && next.parentNode === parent ? next : null);
+  });
 }
+
+// --- Toast met "Ongedaan maken" ---
+let _toastTimer = null;
+function showToast(msg, undoFn) {
+  const t = document.getElementById('toast');
+  document.getElementById('toast-msg').textContent = msg;
+  const btn = document.getElementById('toast-undo');
+  btn.classList.toggle('hidden', !undoFn);
+  btn.onclick = async () => { hideToast(); if (undoFn) await undoFn(); };
+  t.classList.remove('hidden');
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(hideToast, 6000);
+}
+function hideToast() { document.getElementById('toast').classList.add('hidden'); }
 
 async function archiveProfile(profileId) {
   const resp = await fetch('/profile/' + profileId + '/archive', { method: 'POST' });
-  if (resp.ok) _removeCard(profileId);
+  if (!resp.ok) return;
+  const putBack = _removeCard(profileId);
+  showToast('Gearchiveerd', async () => {
+    const r = await fetch('/profile/' + profileId + '/archive', { method: 'POST' });  // toggle back
+    if (r.ok) putBack();
+  });
+}
+
+function _favHidesCard(isFavNow) {
+  const onFavPage  = !!document.querySelector('input[name="favourite_only"]');
+  const showingFav = !!document.querySelector('input[name="show_favourites"]:checked');
+  if (onFavPage) return !isFavNow;           // favorietenpagina: un-fav verdwijnt
+  return isFavNow && !showingFav;            // hoofdlijst verbergt favorieten tenzij aangevinkt
+}
+
+function _setFavUI(profileId, isFav) {
+  document.querySelectorAll('[data-fav-btn="' + profileId + '"]').forEach(b => {
+    b.dataset.fav = isFav ? '1' : '0';
+    const label = isFav ? 'Verwijder uit favorieten' : 'Toevoegen aan favorieten';
+    b.title = label; b.setAttribute('aria-label', label);
+    b.classList.toggle('text-yellow-400', isFav);
+    b.classList.toggle('text-gray-400/60', !isFav);
+    b.classList.toggle('text-gray-600', !isFav && b.closest('tr'));
+  });
+}
+
+async function setFav(profileId, isFav) {
+  return fetch('/profile/' + profileId + '/favourite', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ set: isFav }),
+  });
 }
 
 async function toggleFav(profileId, currentlyFav) {
-  if (currentlyFav && !confirm('Verwijderen uit favorieten?')) return;
-  const resp = await fetch('/profile/' + profileId + '/favourite', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ set: !currentlyFav }),
-  });
-  if (resp.ok) {
-    const onFavPage  = !!document.querySelector('input[name="favourite_only"]');
-    const showingFav = !!document.querySelector('input[name="show_favourites"]:checked');
-    if (onFavPage && currentlyFav) _removeCard(profileId);
-    else if (!showingFav && !currentlyFav) _removeCard(profileId);
-    else location.reload();
+  const nowFav = !currentlyFav;
+  const resp = await setFav(profileId, nowFav);
+  if (!resp.ok) return;
+  if (_favHidesCard(nowFav)) {
+    const putBack = _removeCard(profileId);
+    showToast(nowFav ? 'Toegevoegd aan favorieten' : 'Verwijderd uit favorieten', async () => {
+      if ((await setFav(profileId, currentlyFav)).ok) putBack();
+    });
+  } else {
+    _setFavUI(profileId, nowFav);
   }
 }
 
@@ -611,7 +590,7 @@ async function deleteSelected() {
     body: JSON.stringify({ ids }),
   });
   if (resp.ok) {
-    ids.forEach(id => { const c = document.getElementById('card-' + id); if (c) c.remove(); selectedIds.delete(id); });
+    ids.forEach(id => { _cards(id).forEach(c => c.remove()); selectedIds.delete(id); });
     updateSelectionBar();
   }
 }
@@ -625,7 +604,7 @@ async function restoreSelected() {
     body: JSON.stringify({ ids }),
   });
   if (resp.ok) {
-    ids.forEach(id => { const c = document.getElementById('card-' + id); if (c) c.remove(); selectedIds.delete(id); });
+    ids.forEach(id => { _cards(id).forEach(c => c.remove()); selectedIds.delete(id); });
     updateSelectionBar();
   }
 }
@@ -657,13 +636,15 @@ function _currentParams(page) {
   return p;
 }
 
-async function _fetchProfiles(page, replace) {
+async function _fetchProfiles(page, replace, pages = 1) {
   if (_loading) return;
   _loading = true;
   document.getElementById('loading-indicator').classList.remove('hidden');
   const params = _currentParams(page);
+  if (pages > 1) params.set('pages', pages);
   try {
-    const resp = await fetch('/profiles/more?' + params.toString());
+    // no-store: on back/forward Chrome would otherwise replay a stale cached response
+    const resp = await fetch('/profiles/more?' + params.toString(), { cache: 'no-store' });
     if (!resp.ok) return;
     const data = await resp.json();
     const grid  = document.getElementById('view-grid');
@@ -674,11 +655,15 @@ async function _fetchProfiles(page, replace) {
       if (tbody) tbody.innerHTML = data.list_html;
       _page = 1;
       _mainEl.scrollTo(0, 0);
-      history.pushState({}, '', window.location.pathname + '?' + params.toString());
+      // replaceState: filters are not separate history steps (back = leave the list, not undo a filter)
+      params.delete('page');
+      history.replaceState(history.state, '', window.location.pathname + '?' + params.toString());
+      saveListState({ lastId: null });
+      if (window._persistFilters) window._persistFilters();
     } else {
       grid.insertAdjacentHTML('beforeend', data.grid_html);
       if (tbody) tbody.insertAdjacentHTML('beforeend', data.list_html);
-      _page = page;
+      _page = page + pages - 1;
     }
     _hasMore = data.has_more;
     if (window._onGridUpdated) window._onGridUpdated();
@@ -705,15 +690,115 @@ document.getElementById('inp-q').addEventListener('input', () => {
   _searchTimer = setTimeout(() => _fetchProfiles(1, true), 400);
 });
 
+// --- Positie in de lijst onthouden ---------------------------------------
+// <main> is the scroll container (not the window), so the browser can't restore
+// the position itself. We keep {url, pages loaded, scrollTop, last opened id,
+// ordered ids} in sessionStorage; the detail page uses the ids for prev/next.
+const LIST_KEY = 'rldb:list';
+const CHANGES_KEY = 'rldb:changes';
+const _IS_ARCHIVE_VIEW = {{ 'true' if (archive_view is defined and archive_view) else 'false' }};
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+
+const _listUrl = () => location.pathname + location.search;
+function _readListState() {
+  try { return JSON.parse(sessionStorage.getItem(LIST_KEY) || 'null'); } catch (e) { return null; }
+}
+function saveListState(extra) {
+  try {
+    const prev = _readListState();
+    const st = {
+      url: _listUrl(),
+      pages: _page,
+      scroll: _mainEl.scrollTop,
+      ids: [...document.querySelectorAll('#view-grid [data-card]')].map(el => el.dataset.card),
+      total: {{ total }},
+      lastId: prev && prev.url === _listUrl() ? prev.lastId : null,
+      ...extra,
+    };
+    sessionStorage.setItem(LIST_KEY, JSON.stringify(st));
+  } catch (e) {}
+}
+
+// Highlight the profile you last opened, and bring it into view if needed.
+function _markLast(id, scrollIntoViewIfHidden) {
+  document.querySelectorAll('.is-last-viewed').forEach(el => el.classList.remove('is-last-viewed'));
+  if (!id) return;
+  const els = _cards(id);
+  els.forEach(el => el.classList.add('is-last-viewed'));
+  if (!scrollIntoViewIfHidden) return;
+  const el = [...els].find(e => e.offsetParent !== null);
+  if (!el) return;
+  const r = el.getBoundingClientRect(), m = _mainEl.getBoundingClientRect();
+  if (r.top < m.top || r.bottom > m.bottom) el.scrollIntoView({ block: 'center' });
+}
+
+// Changes made on the detail page (archive / favourite) while this page sat in bfcache.
+function _applyPendingChanges() {
+  let changes = [];
+  try { changes = JSON.parse(sessionStorage.getItem(CHANGES_KEY) || '[]'); } catch (e) {}
+  sessionStorage.removeItem(CHANGES_KEY);
+  changes.forEach(c => {
+    if (c.action === 'archive') {
+      if (c.value !== _IS_ARCHIVE_VIEW) _cards(c.id).forEach(el => el.remove());
+    } else if (c.action === 'fav') {
+      if (_favHidesCard(c.value)) _cards(c.id).forEach(el => el.remove());
+      else _setFavUI(c.id, c.value);
+    }
+  });
+}
+
+// Open a list row (rows can't hold a stretched link); keep Cmd/Ctrl-click = new tab.
+function openProfileRow(e, id) {
+  if (e.target.closest('a, button, input, label')) return;
+  const url = '/profile/' + id;
+  if (e.metaKey || e.ctrlKey) { window.open(url, '_blank'); return; }
+  saveListState({ lastId: id });
+  location.href = url;
+}
+
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-profile-link]');
+  if (a) saveListState({ lastId: a.dataset.profileLink });
+}, true);
+
+let _scrollSaveTimer = null;
+_mainEl.addEventListener('scroll', () => {
+  clearTimeout(_scrollSaveTimer);
+  _scrollSaveTimer = setTimeout(() => saveListState(), 150);
+}, { passive: true });
+window.addEventListener('pagehide', () => saveListState());
+
+async function _restoreListState() {
+  const st = _readListState();
+  if (st && st.url === _listUrl()) {
+    if (st.pages > 1 && _hasMore) {
+      await _fetchProfiles(2, false, Math.min(st.pages - 1, 40));
+    }
+    _mainEl.scrollTop = st.scroll || 0;
+  }
+  // Also on a fresh load: the HTML itself may come from the back/forward cache.
+  // Removing an already-absent card is a no-op, so this is always safe.
+  _applyPendingChanges();
+  if (st && st.url === _listUrl()) _markLast(st.lastId, true);
+}
+
+// Back from a profile via bfcache: page is intact; only sync changes + highlight.
+window.addEventListener('pageshow', e => {
+  if (!e.persisted) return;
+  _applyPendingChanges();
+  const st = _readListState();
+  if (st && st.url === _listUrl()) _markLast(st.lastId, true);
+});
+
+// Start restoring BEFORE the observer exists, so it can't race to load page 2.
+_restoreListState();
+
 // Infinite scroll via IntersectionObserver on the scrollable <main>
 new IntersectionObserver(entries => {
   if (entries[0].isIntersecting && _hasMore && !_loading) {
     _fetchProfiles(_page + 1, false);
   }
 }, { root: _mainEl, rootMargin: '200px' }).observe(document.getElementById('scroll-sentinel'));
-
-// --- bfcache fix: herlaad bij browser-back ---
-window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 
 // --- Dual-thumb range sliders ---
 (function() {
@@ -754,7 +839,7 @@ window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); }
 // --- Swipe op mobiel: links = archiveren, rechts = favoriet ---
 (function() {
   const THRESHOLD = 80;
-  function setupSwipe(card, profileId, isFav) {
+  function setupSwipe(card, profileId) {
     let sx = 0, sy = 0, dx = 0, active = false, overlay = null;
     card.addEventListener('touchstart', e => {
       sx = e.changedTouches[0].clientX; sy = e.changedTouches[0].clientY;
@@ -777,33 +862,27 @@ window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); }
     }, { passive: true });
     card.addEventListener('touchend', async () => {
       if (!active) return;
-      card.style.transition = 'transform 0.2s ease, opacity 0.2s ease';
-      if (Math.abs(dx) >= THRESHOLD) {
-        card.style.transform = `translateX(${dx > 0 ? '120%' : '-120%'})`;
-        card.style.opacity = '0';
-        setTimeout(() => card.remove(), 220);
-        if (dx > 0) {
-          await fetch('/profile/' + profileId + '/favourite', {
-            method: 'POST', headers: {'Content-Type':'application/json'},
-            body: JSON.stringify({ set: !isFav }),
-          });
-        } else {
-          await fetch('/profile/' + profileId + '/archive', { method: 'POST' });
-        }
-      } else {
+      active = false;
+      card.style.transition = 'transform 0.2s ease';
+      const reset = () => {
         card.style.transform = '';
         if (overlay) { overlay.remove(); overlay = null; }
+      };
+      if (Math.abs(dx) < THRESHOLD) { reset(); return; }
+      if (dx < 0) {
+        await archiveProfile(profileId);       // removes card + "Ongedaan maken"
+      } else {
+        const btn = card.querySelector('[data-fav-btn]');
+        await toggleFav(profileId, !!btn && btn.dataset.fav === '1');
       }
-      active = false;
+      reset();  // if the card stayed (or comes back via undo) it must be in place
     }, { passive: true });
   }
   function initSwipes() {
-    document.querySelectorAll('#view-grid [id^="card-"]').forEach(card => {
+    document.querySelectorAll('#view-grid [data-card]').forEach(card => {
       if (card._swipeInit) return;
       card._swipeInit = true;
-      const id = card.id.replace('card-', '');
-      const isFav = !!card.querySelector('[title="Verwijder uit favorieten"]');
-      setupSwipe(card, id, isFav);
+      setupSwipe(card, card.dataset.card);
     });
   }
   document.addEventListener('DOMContentLoaded', initSwipes);
@@ -814,7 +893,7 @@ window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); }
 // --- Filter persistentie (alleen op hoofdpagina) ---
 const FILTER_KEY = 'dashboardFilters';
 
-document.getElementById('filter-form').addEventListener('submit', () => {
+window._persistFilters = () => {
   const val = id => { const el = document.getElementById(id); return el ? el.value : ''; };
   const chk = id => { const el = document.getElementById(id); return el && el.checked ? '1' : ''; };
   localStorage.setItem(FILTER_KEY, JSON.stringify({
@@ -834,7 +913,8 @@ document.getElementById('filter-form').addEventListener('submit', () => {
     with_photo: chk('inp-photo'),
     show_favourites: chk('inp-show-fav'),
   }));
-});
+};
+document.getElementById('filter-form').addEventListener('submit', window._persistFilters);
 
 // Auto-redirect op kale /
 const urlParams = new URLSearchParams(window.location.search);

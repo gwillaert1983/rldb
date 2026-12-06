@@ -1,19 +1,20 @@
 {% for profile in profiles %}
 {% set ex = profile.extra_data | from_json %}
-<tr id="card-{{ profile.id }}"
-    class="border-b border-gray-800/50 hover:bg-gray-800/30 transition cursor-pointer"
-    onclick="location.href='/profile/{{ profile.id }}'">
+{% set name = profile.display_name or profile.username or '—' %}
+<tr data-card="{{ profile.id }}"
+    class="profile-card border-b border-gray-800/50 hover:bg-gray-800/30 transition cursor-pointer"
+    onclick="openProfileRow(event, '{{ profile.id }}')">
   <td class="pl-3 py-2">
     {% if profile.photos %}
-    <img src="{{ profile.photos[0].thumbnail_r2_url }}"
-         alt="{{ profile.display_name or profile.username }}"
-         class="w-9 h-11 object-cover rounded-lg">
+    <img src="{{ profile.photos[0].thumbnail_r2_url }}" alt=""
+         class="w-9 h-11 object-cover rounded-lg" loading="lazy">
     {% else %}
     <div class="w-9 h-11 bg-gray-800 rounded-lg"></div>
     {% endif %}
   </td>
   <td class="px-3 py-2">
-    <div class="text-white text-sm font-medium leading-snug">{{ profile.display_name or profile.username or '—' }}</div>
+    <a href="/profile/{{ profile.id }}" data-profile-link="{{ profile.id }}"
+       class="text-white text-sm font-medium leading-snug hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 rounded">{{ name }}</a>
     {% if visited_view is defined and visited_view and profile.visits %}
     {% set ns = namespace(total=0) %}{% for v in profile.visits %}{% set ns.total = ns.total + (v.amount or 0) + (v.hotel_cost or 0) + (v.extra_cost or 0) %}{% endfor %}
     {% if ns.total > 0 %}<div class="text-xs font-mono text-purple-400">€ {{ "%.0f"|format(ns.total) }}</div>{% endif %}
@@ -28,15 +29,18 @@
   </td>
   <td class="px-2 py-2 text-center whitespace-nowrap" onclick="event.stopPropagation()">
     {% if profile.is_archived %}
-    <input type="checkbox" class="profile-checkbox w-3.5 h-3.5 accent-blue-500 cursor-pointer"
-           data-id="{{ profile.id }}" onchange="toggleSelect('{{ profile.id }}', this.checked)">
+    <input type="checkbox" class="profile-checkbox w-4 h-4 accent-blue-500 cursor-pointer"
+           data-id="{{ profile.id }}" onchange="toggleSelect('{{ profile.id }}', this.checked)"
+           aria-label="Selecteer {{ name }}">
     {% else %}
-    <button onclick="toggleFav('{{ profile.id }}', {{ 'true' if profile.is_favourite else 'false' }})"
-            class="{{ 'text-yellow-400' if profile.is_favourite else 'text-gray-700 hover:text-yellow-400' }} transition text-sm leading-none mr-1.5"
-            title="{{ 'Verwijder uit favorieten' if profile.is_favourite else 'Toevoegen aan favorieten' }}">★</button>
-    <button onclick="archiveProfile('{{ profile.id }}')"
-            class="text-gray-700 hover:text-orange-400 transition text-sm leading-none"
-            title="Archiveren">✕</button>
+    <button type="button" data-fav-btn="{{ profile.id }}" data-fav="{{ '1' if profile.is_favourite else '0' }}"
+            onclick="toggleFav('{{ profile.id }}', this.dataset.fav === '1')"
+            class="{{ 'text-yellow-400' if profile.is_favourite else 'text-gray-600 hover:text-yellow-400' }} transition text-sm leading-none p-1.5"
+            title="{{ 'Verwijder uit favorieten' if profile.is_favourite else 'Toevoegen aan favorieten' }}"
+            aria-label="{{ 'Verwijder uit favorieten' if profile.is_favourite else 'Toevoegen aan favorieten' }}">★</button>
+    <button type="button" onclick="archiveProfile('{{ profile.id }}')"
+            class="text-gray-600 hover:text-orange-400 transition text-sm leading-none p-1.5"
+            title="Archiveren" aria-label="Archiveer {{ name }}">✕</button>
     {% endif %}
   </td>
 </tr>

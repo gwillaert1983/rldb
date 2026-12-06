@@ -2,8 +2,19 @@
 {% block title %}{{ profile.display_name or profile.username or 'Profiel' }} — RLDB{% endblock %}
 {% block content %}
 
-<div class="mb-4">
-  <a href="/" class="text-gray-500 hover:text-gray-300 text-sm transition">← Terug naar overzicht</a>
+<div class="mb-4 flex items-center gap-3">
+  <a href="/" id="back-link" class="text-gray-500 hover:text-gray-300 text-sm transition py-1">← Terug naar overzicht</a>
+
+  <!-- Vorige / volgende in de lijst waar je vandaan kwam (verborgen als die er niet is) -->
+  <nav id="list-nav" class="hidden ml-auto items-center gap-1" aria-label="Bladeren door de lijst">
+    <button type="button" id="nav-prev" onclick="goSibling(-1)"
+            class="w-8 h-8 flex items-center justify-center rounded-lg border border-gray-800 text-gray-400 hover:text-white hover:border-gray-600 transition disabled:opacity-30 disabled:pointer-events-none"
+            title="Vorig profiel (←)" aria-label="Vorig profiel">‹</button>
+    <span id="nav-pos" class="text-xs text-gray-500 tabular-nums px-1.5 min-w-[4.5rem] text-center"></span>
+    <button type="button" id="nav-next" onclick="goSibling(1)"
+            class="w-8 h-8 flex items-center justify-center rounded-lg border border-gray-800 text-gray-400 hover:text-white hover:border-gray-600 transition disabled:opacity-30 disabled:pointer-events-none"
+            title="Volgend profiel (→)" aria-label="Volgend profiel">›</button>
+  </nav>
 </div>
 
 <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
@@ -533,15 +544,97 @@ const _statusState = {
   favourite:  {{ 'true' if profile.is_favourite else 'false' }},
 };
 
+// --- Lijstcontext (gezet door het overzicht in sessionStorage) -------------
+const LIST_KEY = 'rldb:list';
+const CHANGES_KEY = 'rldb:changes';
+function _readList() {
+  try { return JSON.parse(sessionStorage.getItem(LIST_KEY) || 'null'); } catch (e) { return null; }
+}
+function _writeList(st) { try { sessionStorage.setItem(LIST_KEY, JSON.stringify(st)); } catch (e) {} }
+function _recordChange(action, value) {
+  try {
+    const ch = JSON.parse(sessionStorage.getItem(CHANGES_KEY) || '[]');
+    ch.push({ id: _profileId, action, value });
+    sessionStorage.setItem(CHANGES_KEY, JSON.stringify(ch));
+  } catch (e) {}
+}
+
+const _list = _readList();
+const _ids = (_list && _list.ids) || [];
+const _idx = _ids.indexOf(_profileId);
+
+// Is the previous history entry the list? Then "Terug" = history.back(), which
+// returns to the exact same page (bfcache) instead of a fresh, scrolled-to-top one.
+let _backIsList = !!(history.state && history.state.backIsList);
+if (!_backIsList) {
+  const carried = sessionStorage.getItem('rldb:carryBack') === '1';
+  let ref = '';
+  try { const u = new URL(document.referrer); if (u.origin === location.origin) ref = u.pathname + u.search; } catch (e) {}
+  _backIsList = carried || (!!_list && ref === _list.url);
+  if (_backIsList) history.replaceState({ ...(history.state || {}), backIsList: true }, '');
+}
+sessionStorage.removeItem('rldb:carryBack');
+
+function goBackToList() {
+  if (_backIsList && history.length > 1) history.back();
+  else location.href = _list ? _list.url : '/';
+}
+
+function goSibling(dir) {
+  if (_idx < 0) return false;
+  const target = _ids[_idx + dir];
+  if (!target) return false;
+  _writeList({ ..._list, lastId: target });  // list will highlight + scroll to it on return
+  if (_backIsList) sessionStorage.setItem('rldb:carryBack', '1');
+  location.replace('/profile/' + target);    // replace: "Terug" still lands on the list
+  return true;
+}
+
+(function initListNav() {
+  const back = document.getElementById('back-link');
+  if (_list) back.href = _list.url;
+  back.addEventListener('click', e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    goBackToList();
+  });
+  if (_idx < 0) return;
+  document.getElementById('list-nav').classList.replace('hidden', 'flex');
+  document.getElementById('nav-prev').disabled = _idx === 0;
+  document.getElementById('nav-next').disabled = _idx === _ids.length - 1;
+  document.getElementById('nav-pos').textContent = (_idx + 1) + ' / ' + (_list.total || _ids.length);
+  // Keep the list's "last viewed" in sync even when arriving via a related profile
+  if (_list.lastId !== _profileId) _writeList({ ..._list, lastId: _profileId });
+})();
+
+document.addEventListener('keydown', e => {
+  if (e.altKey || e.metaKey || e.ctrlKey) return;
+  if (e.target.closest('input, textarea, select, [contenteditable]')) return;
+  const lb = document.getElementById('lightbox');
+  if (lb && !lb.classList.contains('hidden')) return;      // lightbox owns the arrows
+  const modal = document.getElementById('ad-modal');
+  if (modal && !modal.classList.contains('hidden')) return;
+  if (e.key === 'ArrowLeft'  && goSibling(-1)) e.preventDefault();
+  if (e.key === 'ArrowRight' && goSibling(1))  e.preventDefault();
+});
+
+// --- Favoriet: in place wisselen, je blijft op het profiel -----------------
 async function toggleFavDetail() {
-  const isFav = _statusState.favourite;
-  if (isFav && !confirm('Verwijderen uit favorieten?')) return;
+  const nowFav = !_statusState.favourite;
   const resp = await fetch('/profile/' + _profileId + '/favourite', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ set: !isFav }),
+    body: JSON.stringify({ set: nowFav }),
   });
-  if (resp.ok) history.back();
+  if (!resp.ok) return;
+  _statusState.favourite = nowFav;
+  _recordChange('fav', nowFav);
+  const b = document.getElementById('btn-favourite');
+  b.textContent = nowFav ? '★ Fav' : '☆ Fav';
+  b.classList.toggle('border-yellow-600', nowFav);
+  b.classList.toggle('text-yellow-400', nowFav);
+  b.classList.toggle('border-gray-700', !nowFav);
+  b.classList.toggle('text-gray-500', !nowFav);
 }
 
 function toggleStatus(type) {
@@ -608,9 +701,13 @@ async function deleteVisit(visitId) {
 </script>
 
 <script>
+// Archiveren = "klaar met dit profiel": ga door naar het volgende, anders terug.
 async function toggleArchiveDetail(id) {
   const resp = await fetch('/profile/' + id + '/archive', {method: 'POST'});
-  if (resp.ok) history.back();
+  if (!resp.ok) return;
+  const data = await resp.json().catch(() => ({}));
+  _recordChange('archive', !!data.is_archived);
+  if (!goSibling(1)) goBackToList();
 }
 </script>
 
