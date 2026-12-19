@@ -113,6 +113,7 @@ class SavedSearch(Base):
     categories              = Column(Text, nullable=True)          # JSON list: ["escort", ...]
     age_min                 = Column(Integer, nullable=True)
     age_max                 = Column(Integer, nullable=True)
+    filters                 = Column(Text, nullable=True)          # JSON, see scraper/search.py FILTER_LABELS
     schedule_interval_hours = Column(Integer, default=24)
     max_pages_per_city      = Column(Integer, default=5)
     is_active               = Column(Boolean, default=True)

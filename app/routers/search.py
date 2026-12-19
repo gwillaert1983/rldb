@@ -3,12 +3,16 @@ import logging
 from datetime import datetime, timedelta
 
 import pytz
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Body, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from app.dependencies import get_db, require_login
-from app.geo import all_city_options
-from app.models import SavedSearch, ScrapeRun, ScrapeStatus
+from app.geo import all_city_options, city_regio_url
+from app.models import Advertisement, Profile, SavedSearch, ScrapeRun
+from app.scraper.search import (
+    CATEGORY_PARAMS, FILTER_LABELS, OPTIONS, RADIUS_OPTIONS, SearchError,
+    clean_filters, describe_filters, search_ads,
+)
 from app.templates_config import templates
 
 logger = logging.getLogger(__name__)
@@ -61,7 +65,8 @@ def _fmt_saved_search(ss: SavedSearch) -> dict:
         "name": ss.name,
         "center_city": ss.center_city,
         "center_city_name": ss.center_city.replace("-", " ").title(),
-        "radius_km": ss.radius_km or 50,
+        "radius_km": ss.radius_km or 0,
+        "filter_labels": describe_filters(json.loads(ss.filters or "{}")),
         "categories": cats,
         "age_min": ss.age_min,
         "age_max": ss.age_max,
@@ -97,7 +102,6 @@ def _fmt_run(r: ScrapeRun) -> dict:
         "profiles_updated": r.profiles_updated or 0,
         "profiles_skipped": r.profiles_skipped or 0,
         "error_message": r.error_message,
-        "city_urls": cfg.get("city_urls", []),
         "categories": cfg.get("categories", []),
         "age_min": cfg.get("age_min"),
         "age_max": cfg.get("age_max"),
@@ -145,6 +149,10 @@ def search_page(
             "categories": CATEGORIES,
             "interval_options": INTERVAL_OPTIONS,
             "city_options": all_city_options(),
+            "radius_options": RADIUS_OPTIONS,
+            "filter_fields": [
+                {"key": k, "label": label, "options": OPTIONS[k]} for k, label in FILTER_LABELS.items()
+            ],
             "is_running": scrape_is_running(),
             "is_search_running": scrape_is_running() and get_active_thread_type() == "search",
         },
@@ -164,52 +172,102 @@ def _fmt_run_list(runs, ss_names: dict) -> list[dict]:
 # Saved search CRUD
 # ---------------------------------------------------------------------------
 
+def _parse_config(body: dict) -> dict:
+    """Validate the search form. Raises ValueError with a message for the user."""
+    city = str(body.get("center_city") or "").strip()
+    if not city:
+        raise ValueError("Kies een centrumstad.")
+    if city_regio_url(city) is None:
+        raise ValueError(f"Onbekende stad: {city}")
+    try:
+        radius    = int(body.get("radius_km") or 0)
+        age_min   = int(body["age_min"]) if body.get("age_min") else None
+        age_max   = int(body["age_max"]) if body.get("age_max") else None
+        max_pages = max(1, min(int(body.get("max_pages_per_city") or 5), 50))
+        filters   = clean_filters(body.get("filters"))
+    except (ValueError, TypeError):
+        raise ValueError("Ongeldige numerieke waarden")
+    if radius not in RADIUS_OPTIONS:
+        raise ValueError("Ongeldige straal")
+    return {
+        "city": city,
+        "radius_km": radius,
+        "categories": [c for c in (body.get("categories") or []) if c in CATEGORY_PARAMS],
+        "age_min": age_min,
+        "age_max": age_max,
+        "filters": filters,
+        "max_pages": max_pages,
+    }
+
+
 @router.post("/zoeken/opslaan")
-async def create_saved_search(
-    request: Request,
+def create_saved_search(
+    body: dict = Body(...),
     db=Depends(get_db),
     user=Depends(require_login),
 ):
     if isinstance(user, RedirectResponse):
         return user
 
-    form = await request.form()
-    name        = (form.get("name") or "").strip()
-    center_city = (form.get("center_city") or "").strip()
-    if not name or not center_city:
-        return JSONResponse({"status": "error", "message": "Naam en centrumstad zijn verplicht"}, status_code=400)
-
+    name = str(body.get("name") or "").strip()
     try:
-        radius_km  = int(form.get("radius_km") or 50)
-        age_min    = int(form.get("age_min")) if form.get("age_min") else None
-        age_max    = int(form.get("age_max")) if form.get("age_max") else None
-        interval   = int(form.get("schedule_interval_hours") or 24)
-        max_pages  = int(form.get("max_pages_per_city") or 5)
-    except (ValueError, TypeError):
-        return JSONResponse({"status": "error", "message": "Ongeldige numerieke waarden"}, status_code=400)
-
-    categories = form.getlist("categories")
-
-    # Validate center city exists in geo data
-    from app.geo import get_city_coords
-    if get_city_coords(center_city) is None:
-        return JSONResponse({"status": "error", "message": f"Onbekende stad: {center_city}"}, status_code=400)
+        if not name:
+            raise ValueError("Naam is verplicht.")
+        cfg = _parse_config(body)
+        interval = int(body.get("schedule_interval_hours") or 24)
+    except ValueError as e:
+        return JSONResponse({"status": "error", "message": str(e)}, status_code=400)
 
     ss = SavedSearch(
         name=name,
-        center_city=center_city,
-        radius_km=radius_km,
-        categories=json.dumps(categories),
-        age_min=age_min,
-        age_max=age_max,
+        center_city=cfg["city"],
+        radius_km=cfg["radius_km"],
+        categories=json.dumps(cfg["categories"]),
+        age_min=cfg["age_min"],
+        age_max=cfg["age_max"],
+        filters=json.dumps(cfg["filters"], ensure_ascii=False),
         schedule_interval_hours=interval,
-        max_pages_per_city=max_pages,
+        max_pages_per_city=cfg["max_pages"],
         is_active=True,
         created_at=datetime.utcnow(),
     )
     db.add(ss)
     db.commit()
     return JSONResponse({"status": "ok", "id": ss.id})
+
+
+PREVIEW_PAGES = 3
+
+
+@router.post("/zoeken/voorbeeld")
+def preview_search(
+    body: dict = Body(...),
+    db=Depends(get_db),
+    user=Depends(require_login),
+):
+    """Run the search live on the site (first pages only) without saving anything."""
+    if isinstance(user, RedirectResponse):
+        return user
+    try:
+        ads, has_more = search_ads(_parse_config(body), max_pages=PREVIEW_PAGES)
+    except (ValueError, SearchError) as e:
+        return JSONResponse({"status": "error", "message": str(e)}, status_code=400)
+
+    archived = dict(
+        db.query(Advertisement.source_url, Profile.is_archived)
+        .join(Profile, Profile.id == Advertisement.profile_id)
+        .filter(Advertisement.source_url.in_([ad["url"] for ad in ads]))
+        .all()
+    ) if ads else {}
+    new = [ad for ad in ads if ad["url"] not in archived]
+    return JSONResponse({
+        "status": "ok",
+        "found": len(ads),
+        "has_more": has_more,
+        "new": len(new),
+        "archived": sum(1 for v in archived.values() if v),
+        "sample": new[:12],
+    })
 
 
 @router.delete("/zoeken/{search_id}")
@@ -253,7 +311,7 @@ def run_saved_search_now(
     if isinstance(user, RedirectResponse):
         return user
 
-    from app.scheduler import scrape_is_running, start_search_thread
+    from app.scheduler import saved_search_config, scrape_is_running, start_search_thread
 
     if scrape_is_running():
         return JSONResponse({"status": "already_running"})
@@ -262,81 +320,13 @@ def run_saved_search_now(
     if not ss:
         return JSONResponse({"status": "not_found"}, status_code=404)
 
-    cats = []
-    if ss.categories:
-        try:
-            cats = json.loads(ss.categories)
-        except Exception:
-            pass
-
-    started = start_search_thread(
-        city_urls=[],
-        categories=cats,
-        max_pages=ss.max_pages_per_city or 5,
-        age_min=ss.age_min,
-        age_max=ss.age_max,
-        saved_search_id=ss.id,
-        search_query=ss.center_city,
-    )
-    return JSONResponse({"status": "started" if started else "already_running"})
-
-
-# ---------------------------------------------------------------------------
-# Manual one-off search (still supported)
-# ---------------------------------------------------------------------------
-
-@router.post("/zoeken/start")
-async def start_manual_search(
-    request: Request,
-    user=Depends(require_login),
-):
-    if isinstance(user, RedirectResponse):
-        return user
-
-    from app.scheduler import scrape_is_running, start_search_thread
-
-    if scrape_is_running():
-        return JSONResponse({"status": "already_running"})
-
-    form = await request.form()
-    city_urls  = form.getlist("city_urls")
-    categories = form.getlist("categories")
-    try:
-        max_pages = int(form.get("max_pages", 5))
-        max_pages = max(1, min(max_pages, 50))
-    except (ValueError, TypeError):
-        max_pages = 5
-
-    if not city_urls:
-        return JSONResponse({"status": "error", "message": "Geen steden geselecteerd"}, status_code=400)
-
-    started = start_search_thread(city_urls, categories or [], max_pages)
+    started = start_search_thread(saved_search_config(ss))
     return JSONResponse({"status": "started" if started else "already_running"})
 
 
 # ---------------------------------------------------------------------------
 # Status & utility
 # ---------------------------------------------------------------------------
-
-@router.get("/zoeken/steden/{province_slug}", response_class=JSONResponse)
-async def get_cities(
-    province_slug: str,
-    user=Depends(require_login),
-):
-    if isinstance(user, RedirectResponse):
-        return user
-
-    from app.scraper.search import get_province_city_urls
-
-    city_urls = await get_province_city_urls(province_slug)
-    cities = []
-    for url in city_urls:
-        slug = url.rstrip("/").rsplit("/", 1)[-1].replace(".html", "")
-        name = slug.replace("-", " ").title()
-        cities.append({"slug": slug, "name": name, "url": url})
-
-    return JSONResponse(cities)
-
 
 @router.get("/zoeken/status", response_class=JSONResponse)
 def search_status(

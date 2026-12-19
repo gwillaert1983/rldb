@@ -69,11 +69,9 @@
         <label class="block text-xs text-gray-400 mb-1">Straal</label>
         <select id="ns-radius"
           class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
-          <option value="10">10 km</option>
-          <option value="25">25 km</option>
-          <option value="50" selected>50 km</option>
-          <option value="75">75 km</option>
-          <option value="100">100 km</option>
+          {% for r in radius_options %}
+          <option value="{{ r }}" {% if r == 20 %}selected{% endif %}>{% if r %}{{ r }} km{% else %}Enkel deze stad{% endif %}</option>
+          {% endfor %}
         </select>
       </div>
 
@@ -116,14 +114,47 @@
 
       <!-- Max pagina's -->
       <div>
-        <label class="block text-xs text-gray-400 mb-1">Max pagina's per stad</label>
+        <label class="block text-xs text-gray-400 mb-1">Max pagina's</label>
         <input type="number" id="ns-max-pages" value="5" min="1" max="50"
           class="w-24 bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
-        <span class="text-xs text-gray-600 ml-1">≈20 ads/pag.</span>
+        <span class="text-xs text-gray-600 ml-1">≈40 ads/pag.</span>
       </div>
     </div>
 
-    <div class="flex gap-3 items-center mt-4">
+    <!-- Filters van de site zelf -->
+    <h3 class="text-xs font-semibold text-gray-400 mt-5 mb-3">Gericht filteren <span class="font-normal text-gray-600">(leeg = geen filter)</span></h3>
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      {% for f in filter_fields %}
+      <div>
+        <label class="block text-xs text-gray-400 mb-1" for="ns-f-{{ f.key }}">{{ f.label }}</label>
+        <select id="ns-f-{{ f.key }}" class="ns-filter" data-key="{{ f.key }}" multiple placeholder="Alle">
+          {% for value, label in f.options %}
+          <option value="{{ value }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endfor %}
+      <div>
+        <label class="block text-xs text-gray-400 mb-1" for="ns-q">Trefwoord</label>
+        <input type="text" id="ns-q" maxlength="100"
+          class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
+      </div>
+      <div>
+        <label class="block text-xs text-gray-400 mb-1" for="ns-price">Max prijs (€)</label>
+        <input type="number" id="ns-price" min="1"
+          class="w-24 bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
+        <label class="inline-flex items-center gap-1.5 cursor-pointer ml-3">
+          <input type="checkbox" id="ns-verified" class="rounded border-gray-600 bg-gray-800 text-blue-500 focus:ring-0">
+          <span class="text-sm text-gray-300">Enkel geverifieerd</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap gap-3 items-center mt-4">
+      <button id="ns-preview-btn" type="button"
+        class="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white text-sm font-medium rounded-lg transition disabled:opacity-50">
+        Test zoekopdracht
+      </button>
       <button id="ns-save-btn" type="button"
         class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded-lg transition">
         Opslaan
@@ -134,6 +165,7 @@
       </button>
       <span id="ns-msg" class="text-xs text-gray-500"></span>
     </div>
+    <ul id="ns-preview" class="mt-3 space-y-1 text-sm"></ul>
   </div>
 
   <!-- Opgeslagen zoekopdrachten -->
@@ -166,12 +198,15 @@
             {% endif %}
           </div>
           <div class="text-xs text-gray-500 flex flex-wrap gap-3">
-            <span>📍 {{ ss.center_city_name }} · {{ ss.radius_km }} km straal</span>
+            <span>📍 {{ ss.center_city_name }} {% if ss.radius_km %}· {{ ss.radius_km }} km straal{% endif %}</span>
+            {% for label in ss.filter_labels %}
+            <span class="text-gray-400">{{ label }}</span>
+            {% endfor %}
             {% if ss.age_min or ss.age_max %}
             <span>👤 {{ ss.age_min or '?' }}–{{ ss.age_max or '?' }} jaar</span>
             {% endif %}
             <span>🔁 {{ ss.schedule_interval_hours }}u interval</span>
-            <span>📄 max {{ ss.max_pages_per_city }} pag./stad</span>
+            <span>📄 max {{ ss.max_pages_per_city }} pag.</span>
           </div>
         </div>
 
@@ -299,6 +334,62 @@
 (function () {
   // Searchable city dropdown
   new TomSelect('#ns-city', { maxOptions: null });
+  document.querySelectorAll('.ns-filter').forEach(el =>
+    new TomSelect(el, { maxOptions: null, plugins: ['remove_button'], hidePlaceholder: true }));
+
+  const val = id => document.getElementById(id).value.trim();
+
+  function readForm() {
+    const filters = { q: val('ns-q'), price_till: val('ns-price'),
+      verified: document.getElementById('ns-verified').checked };
+    document.querySelectorAll('select.ns-filter').forEach(el => {
+      filters[el.dataset.key] = Array.from(el.selectedOptions).map(o => o.value);
+    });
+    return {
+      name: val('ns-name'), center_city: val('ns-city'), radius_km: val('ns-radius'),
+      age_min: val('ns-age-min'), age_max: val('ns-age-max'),
+      schedule_interval_hours: val('ns-interval'), max_pages_per_city: val('ns-max-pages'),
+      categories: Array.from(document.querySelectorAll('.ns-cat:checked')).map(c => c.value),
+      filters,
+    };
+  }
+
+  function showMsg(text, isError) {
+    const msg = document.getElementById('ns-msg');
+    msg.textContent = text;
+    msg.className = 'text-xs ' + (isError ? 'text-red-400' : 'text-gray-400');
+  }
+
+  async function postForm(url) {
+    const resp = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(readForm()) });
+    return resp.json();
+  }
+
+  // Live test: shows what the site returns, saves nothing
+  document.getElementById('ns-preview-btn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget, list = document.getElementById('ns-preview');
+    btn.disabled = true;
+    list.replaceChildren();
+    showMsg('Zoeken op de site…');
+    try {
+      const d = await postForm('/zoeken/voorbeeld');
+      if (d.status !== 'ok') { showMsg(d.message || 'Zoeken mislukt.', true); return; }
+      showMsg(`${d.found}${d.has_more ? '+' : ''} advertenties: ${d.new} nog niet in RLDB, ${d.archived} van gearchiveerde profielen`);
+      d.sample.forEach(ad => {
+        const a = document.createElement('a');
+        a.href = ad.url; a.textContent = ad.title; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        a.className = 'text-blue-400 hover:underline';
+        const li = document.createElement('li');
+        li.append(a);
+        list.append(li);
+      });
+    } catch (err) {
+      showMsg('Zoeken mislukt.', true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   // Toggle new-search form
   document.getElementById('new-search-toggle').addEventListener('click', () => {
@@ -312,32 +403,11 @@
 
   // Save new search
   document.getElementById('ns-save-btn').addEventListener('click', async () => {
-    const name       = document.getElementById('ns-name').value.trim();
-    const centerCity = document.getElementById('ns-city').value;
-    const radius     = document.getElementById('ns-radius').value;
-    const ageMin     = document.getElementById('ns-age-min').value;
-    const ageMax     = document.getElementById('ns-age-max').value;
-    const interval   = document.getElementById('ns-interval').value;
-    const maxPages   = document.getElementById('ns-max-pages').value;
-    const cats       = Array.from(document.querySelectorAll('.ns-cat:checked')).map(c => c.value);
-    const msg        = document.getElementById('ns-msg');
-
-    if (!name) { msg.textContent = 'Naam is verplicht.'; msg.className = 'text-xs text-red-400'; return; }
-    if (!centerCity) { msg.textContent = 'Kies een centrumstad.'; msg.className = 'text-xs text-red-400'; return; }
-
-    const body = new URLSearchParams({ name, center_city: centerCity, radius_km: radius,
-      schedule_interval_hours: interval, max_pages_per_city: maxPages });
-    if (ageMin) body.set('age_min', ageMin);
-    if (ageMax) body.set('age_max', ageMax);
-    cats.forEach(c => body.append('categories', c));
-
-    const resp = await fetch('/zoeken/opslaan', { method: 'POST', body });
-    const data = await resp.json();
+    const data = await postForm('/zoeken/opslaan');
     if (data.status === 'ok') {
       window.location.reload();
     } else {
-      msg.textContent = data.message || 'Fout bij opslaan.';
-      msg.className = 'text-xs text-red-400';
+      showMsg(data.message || 'Fout bij opslaan.', true);
     }
   });
 

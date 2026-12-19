@@ -1,234 +1,167 @@
+"""Targeted ad search on redlights.be via the site's own (server-side) filters.
+
+Uses the city pages: /regio/{province}/{city}.html?c[]=incall&nationality[]=21&d=20&page=2
+Results are server-rendered, so plain HTTP is enough (no Playwright).
+
+Do NOT use /zoeken/?q=...: that redirects to the unfiltered homepage, whatever the query.
+"""
+import html as _html
+import json
 import logging
+import re
+from pathlib import Path
 
-from playwright.async_api import BrowserContext
+import httpx
 
-from app.scraper.browser import handle_age_gate, make_absolute
-from app.scraper.listing import _find_next_page, _is_profile_url
+from app.geo import city_regio_url
 
 logger = logging.getLogger(__name__)
 
-BASE = "https://www.redlights.be"
+# Distances the site accepts (km). 0 = only the city itself.
+RADIUS_OPTIONS = [0, 5, 10, 20, 30, 40, 50, 75, 100]
+
+# Our category slug → value of the site's c[] parameter
+CATEGORY_PARAMS = {"prive-ontvangst": "incall", "escort": "escort", "massage": "massage"}
+
+# Option ids copied from the site's filter form: {param: [[value, label], ...]}
+OPTIONS: dict[str, list[list[str]]] = json.loads(
+    (Path(__file__).parent / "search_options.json").read_text(encoding="utf-8")
+)
+
+# Multi-select filters, in UI order. Several services = AND, the others = OR.
+FILTER_LABELS = {
+    "gender": "Geslacht",
+    "nationality": "Nationaliteit",
+    "lngs": "Talen",
+    "possibilities": "Diensten (alle vereist)",
+    "weight": "Gewicht",
+    "cup": "Cupmaat",
+    "skincolor": "Etniciteit",
+}
+
+_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept-Language": "nl-BE,nl;q=0.9",
+    "Cookie": "agecheck=1",
+}
+
+_ARTICLE_RE = re.compile(r'<article[^>]*class="[^"]*article-item.*?</article>', re.S)
+_AD_LINK_RE = re.compile(r'<h2[^>]*>\s*<a[^>]*href="([^"]+\.html)"[^>]*>(.*?)</a>', re.S)
+_SELECTED_CITY_RE = re.compile(r'<input[^>]*name="l\[\]"[^>]*value="c\d+"')
 
 
-async def collect_profile_urls_from_city(
-    context: BrowserContext,
-    city_url: str,
-    max_pages: int = 5,
-) -> list[str]:
+class SearchError(Exception):
+    """The site did not return a usable (filtered) result page."""
+
+
+def clean_filters(raw: dict | None) -> dict:
+    """Keep only known filters/values, so nothing unexpected ends up in the DB or URL."""
+    raw = raw or {}
+    out: dict = {}
+    for key in FILTER_LABELS:
+        allowed = {value for value, _ in OPTIONS[key]}
+        values = raw.get(key) or []
+        if isinstance(values, (str, int)):
+            values = [values]
+        values = [str(v) for v in values if str(v) in allowed]
+        if values:
+            out[key] = values
+    q = str(raw.get("q") or "").strip()[:100]
+    if q:
+        out["q"] = q
+    if raw.get("price_till"):
+        out["price_till"] = int(raw["price_till"])
+    if raw.get("verified"):
+        out["verified"] = True
+    return out
+
+
+def describe_filters(filters: dict) -> list[str]:
+    """Readable labels, e.g. ['België, Frankrijk', 'max €150']."""
+    parts = []
+    for key in FILTER_LABELS:
+        if filters.get(key):
+            labels = dict(OPTIONS[key])
+            sep = " + " if key == "possibilities" else ", "
+            parts.append(sep.join(labels.get(v, v) for v in filters[key]))
+    if filters.get("q"):
+        parts.append(f"“{filters['q']}”")
+    if filters.get("price_till"):
+        parts.append(f"max €{filters['price_till']}")
+    if filters.get("verified"):
+        parts.append("geverifieerd")
+    return parts
+
+
+def build_params(config: dict) -> list[tuple[str, str]]:
+    filters = config.get("filters") or {}
+    # No category chosen = our three; otherwise jobs and virtual ads come along.
+    categories = config.get("categories") or list(CATEGORY_PARAMS)
+    params = [("c[]", CATEGORY_PARAMS[c]) for c in categories if c in CATEGORY_PARAMS]
+    if config.get("radius_km"):
+        params.append(("d", str(config["radius_km"])))
+    if config.get("age_min"):
+        params.append(("age_from", str(config["age_min"])))
+    if config.get("age_max"):
+        params.append(("age_till", str(config["age_max"])))
+    for key in FILTER_LABELS:
+        params += [(f"{key}[]", v) for v in filters.get(key, [])]
+    if filters.get("q"):
+        params.append(("q", filters["q"]))
+    if filters.get("price_till"):
+        params.append(("price_till", str(filters["price_till"])))
+    if filters.get("verified"):
+        params.append(("v", "1"))
+    return params
+
+
+def _parse_ads(page_html: str) -> list[dict]:
+    ads = []
+    for article in _ARTICLE_RE.findall(page_html):
+        m = _AD_LINK_RE.search(article)
+        if m:
+            title = _html.unescape(re.sub(r"<[^>]+>", "", m.group(2)))
+            ads.append({"url": _html.unescape(m.group(1)), "title": " ".join(title.split())})
+    return ads
+
+
+def search_ads(config: dict, max_pages: int = 5, should_stop=lambda: False) -> tuple[list[dict], bool]:
     """
-    Collect profile URLs from a redlights.be city listing page (regio/{province}/{city}.html).
-    Works the same as collect_profile_urls in listing.py but starts from a city URL.
+    Run a filtered search. Returns (ads, has_more), ads = [{url, title}] without duplicates.
+
+    Raises SearchError when the site ignores the city: an unknown city returns a normal
+    page with ads from the whole country, which must never be taken for a result.
     """
-    await context.add_cookies([{
-        "name": "agecheck",
-        "value": "1",
-        "domain": ".redlights.be",
-        "path": "/",
-    }])
+    url = city_regio_url(config["city"])
+    if url is None:
+        raise SearchError(f"Onbekende stad: {config['city']}")
+    params = build_params(config)
+    found: dict[str, dict] = {}
+    has_more = False
 
-    page = await context.new_page()
-    urls: list[str] = []
-    current_url = city_url
-    page_num = 1
-
-    try:
-        while current_url:
-            if max_pages and page_num > max_pages:
-                logger.info("Pagina-limiet bereikt (%d) voor %s", max_pages, city_url)
+    with httpx.Client(timeout=30, follow_redirects=True, headers=_HEADERS) as client:
+        for page_num in range(1, max(1, max_pages) + 1):
+            if should_stop():
                 break
-
-            logger.info("Profielen ophalen pagina %d: %s", page_num, current_url)
+            page_params = params + ([("page", str(page_num))] if page_num > 1 else [])
             try:
-                await page.goto(current_url, wait_until="domcontentloaded", timeout=30000)
-            except Exception as e:
-                logger.error("Fout bij ophalen %s: %s", current_url, e)
+                resp = client.get(url, params=page_params)
+                resp.raise_for_status()
+            except httpx.HTTPError as e:
+                raise SearchError(f"Site niet bereikbaar (pagina {page_num}): {e}") from e
+            if not resp.url.path.startswith("/regio/") or not _SELECTED_CITY_RE.search(resp.text):
+                raise SearchError(f"De site herkent de stad '{config['city']}' niet (meer)")
+
+            before = len(found)
+            for ad in _parse_ads(resp.text):
+                found.setdefault(ad["url"], ad)
+            has_more = re.search(rf"page={page_num + 1}\b", resp.text) is not None
+            logger.info("Zoekpagina %d: %d nieuwe advertenties", page_num, len(found) - before)
+            if not has_more or len(found) == before:
+                has_more = False
                 break
 
-            if page_num == 1:
-                await handle_age_gate(page)
-
-            links = await page.locator("a[href*='/profiel/']").all()
-            found = 0
-            for link in links:
-                href = await link.get_attribute("href")
-                if href and _is_profile_url(href):
-                    urls.append(make_absolute(href, BASE))
-                    found += 1
-
-            logger.info("  %d profielen gevonden op pagina %d", found, page_num)
-
-            current_url = await _find_next_page(page, page_num)
-            page_num += 1
-    finally:
-        await page.close()
-
-    deduped = list(dict.fromkeys(urls))
-    logger.info("Totaal unieke profiel-URLs voor %s: %d", city_url, len(deduped))
-    return deduped
-
-
-async def collect_ad_urls_from_listing(
-    context: BrowserContext,
-    listing_url: str,
-    categories: list[str] | None = None,
-    max_pages: int = 0,
-) -> list[str]:
-    """
-    Collect ad URLs from a redlights.be city listing page (regio/{province}/{city}.html).
-
-    categories: filter by URL path segment, e.g. ["escort", "prive-ontvangst"].
-                None or empty = include all categories.
-    max_pages:  0 = unlimited.
-    """
-    await context.add_cookies([{
-        "name": "agecheck",
-        "value": "1",
-        "domain": ".redlights.be",
-        "path": "/",
-    }])
-
-    page = await context.new_page()
-    urls: list[str] = []
-    page_num = 1
-    current_url = listing_url
-
-    try:
-        while current_url:
-            if max_pages and page_num > max_pages:
-                logger.info("Pagina-limiet bereikt (%d) voor %s", max_pages, listing_url)
-                break
-
-            logger.info("Advertentielisting pagina %d: %s", page_num, current_url)
-            try:
-                await page.goto(current_url, wait_until="domcontentloaded", timeout=30000)
-            except Exception as e:
-                logger.error("Fout bij ophalen %s: %s", current_url, e)
-                break
-
-            if page_num == 1:
-                await handle_age_gate(page)
-
-            # Wait for JavaScript to render the article listing cards
-            try:
-                await page.wait_for_selector('.article-item a[href$=".html"]', timeout=10000)
-            except Exception:
-                pass  # Page may have no results; continue anyway
-
-            # Collect all .html ad links on this page
-            found_urls = await page.evaluate("""
-                () => Array.from(document.querySelectorAll('a[href$=".html"]'))
-                    .map(a => a.href)
-                    .filter(h => h.includes('redlights.be') && !h.includes('/regio/'))
-            """)
-
-            found = 0
-            for href in (found_urls or []):
-                if _is_ad_url(href) and _matches_category(href, categories):
-                    urls.append(href)
-                    found += 1
-
-            logger.info("  %d advertentie-URLs gevonden op pagina %d", found, page_num)
-
-            next_url = await _find_next_page(page, page_num)
-            current_url = next_url
-            page_num += 1
-    finally:
-        await page.close()
-
-    deduped = list(dict.fromkeys(urls))
-    logger.info("Totaal unieke advertentie-URLs: %d", len(deduped))
-    return deduped
-
-
-async def collect_ad_urls_from_search(
-    context: BrowserContext,
-    search_query: str,
-    categories: list[str] | None = None,
-) -> list[str]:
-    """
-    Collect ad URLs from the redlights.be search page (/zoeken/?q=...).
-    Content is server-rendered; no pagination on the search page.
-    """
-    import urllib.parse
-
-    await context.add_cookies([{
-        "name": "agecheck",
-        "value": "1",
-        "domain": ".redlights.be",
-        "path": "/",
-    }])
-
-    url = f"{BASE}/zoeken/?q={urllib.parse.quote(search_query)}"
-    page = await context.new_page()
-    try:
-        logger.info("Zoeken op site: %s", url)
-        try:
-            await page.goto(url, wait_until="domcontentloaded", timeout=30000)
-        except Exception as e:
-            logger.error("Fout bij ophalen zoekpagina %s: %s", url, e)
-            return []
-
-        await handle_age_gate(page)
-
-        try:
-            await page.wait_for_selector('.article-item a[href$=".html"]', timeout=8000)
-        except Exception:
-            pass
-
-        found_urls = await page.evaluate("""
-            () => Array.from(document.querySelectorAll('a[href$=".html"]'))
-                .map(a => a.href)
-                .filter(h => h.includes('redlights.be') && !h.includes('/regio/'))
-        """)
-
-        urls = []
-        for href in (found_urls or []):
-            if _is_ad_url(href) and _matches_category(href, categories):
-                urls.append(href)
-
-        deduped = list(dict.fromkeys(urls))
-        logger.info("  %d advertentie-URLs gevonden via zoeken op '%s'", len(deduped), search_query)
-        return deduped
-    finally:
-        await page.close()
-
-
-async def get_province_city_urls(province_slug: str) -> list[str]:
-    """
-    Fetch city listing URLs for a province by scraping /regio/{province}/.
-    Returns list of absolute city page URLs.
-    """
-    import httpx
-    import re
-
-    url = f"{BASE}/regio/{province_slug}/"
-    try:
-        async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
-            resp = await client.get(url, headers={"Cookie": "agecheck=1"})
-            html = resp.text
-    except Exception as e:
-        logger.error("Fout bij ophalen provincie-steden %s: %s", province_slug, e)
-        return []
-
-    pattern = rf'href="({re.escape(BASE)}/regio/{re.escape(province_slug)}/[^"]+\.html)"'
-    return list(dict.fromkeys(re.findall(pattern, html)))
-
-
-def _is_ad_url(href: str) -> bool:
-    """True for /category/[subcategory/]slug.html style ad URLs, not regio or profiel pages."""
-    path = href.split("?")[0]
-    if not path.endswith(".html"):
-        return False
-    if "/regio/" in path or "/profiel/" in path:
-        return False
-    parts = [p for p in path.rstrip("/").split("/") if p]
-    # Need at least 2 parts: category + slug (e.g. massage/foo.html)
-    return len(parts) >= 2
-
-
-def _matches_category(href: str, categories: list[str] | None) -> bool:
-    """Return True if the URL path starts with one of the given categories (or no filter)."""
-    if not categories:
-        return True
-    path = href.split("?")[0].lower()
-    return any(f"/{cat.lower()}/" in path for cat in categories)
+    return list(found.values()), has_more

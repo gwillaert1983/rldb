@@ -110,25 +110,28 @@ def start_scrape_thread() -> bool:
     return True
 
 
-def start_search_thread(
-    city_urls: list[str],
-    categories: list[str],
-    max_pages: int = 5,
-    age_min: int | None = None,
-    age_max: int | None = None,
-    saved_search_id: str | None = None,
-    search_query: str | None = None,
-) -> bool:
-    """Start a targeted city/category search in a background thread. Returns False if already running."""
+def saved_search_config(ss) -> dict:
+    """SavedSearch row → plain config dict for a search run (see scraper/search.py)."""
+    return {
+        "saved_search_id": ss.id,
+        "city": ss.center_city,
+        "radius_km": ss.radius_km or 0,
+        "categories": _json.loads(ss.categories or "[]"),
+        "age_min": ss.age_min,
+        "age_max": ss.age_max,
+        "filters": _json.loads(ss.filters or "{}"),
+        "max_pages": ss.max_pages_per_city or 5,
+    }
+
+
+def start_search_thread(config: dict) -> bool:
+    """Start a targeted ad search in a background thread. Returns False if already running."""
     global _active_thread, _active_thread_type
     if scrape_is_running():
         return False
     _stop_event.clear()
     _active_thread_type = "search"
-    _active_thread = threading.Thread(
-        target=lambda: run_search_job(city_urls, categories, max_pages, age_min, age_max, saved_search_id, search_query),
-        daemon=True,
-    )
+    _active_thread = threading.Thread(target=lambda: asyncio.run(_async_search_job(config)), daemon=True)
     _active_thread.start()
     return True
 
@@ -165,18 +168,6 @@ def get_next_run_time() -> str | None:
 
 def run_scrape_job():
     asyncio.run(_async_scrape_job())
-
-
-def run_search_job(
-    city_urls: list[str],
-    categories: list[str],
-    max_pages: int = 5,
-    age_min: int | None = None,
-    age_max: int | None = None,
-    saved_search_id: str | None = None,
-    search_query: str | None = None,
-):
-    asyncio.run(_async_search_job(city_urls, categories, max_pages, age_min, age_max, saved_search_id, search_query))
 
 
 def _scheduled_scrape_job():
@@ -686,16 +677,7 @@ def _check_saved_searches_job():
             )
             if not due:
                 continue
-            cats = _json.loads(s.categories or "[]")
-            started = start_search_thread(
-                city_urls=[],
-                categories=cats,
-                max_pages=s.max_pages_per_city or 5,
-                age_min=s.age_min,
-                age_max=s.age_max,
-                saved_search_id=s.id,
-                search_query=s.center_city,
-            )
+            started = start_search_thread(saved_search_config(s))
             if started:
                 logger.info("Automatische zoekrun gestart voor saved search '%s'", s.name)
             break  # één run per scheduler-tick
@@ -705,43 +687,29 @@ def _check_saved_searches_job():
         db.close()
 
 
-async def _async_search_job(
-    city_urls: list[str],
-    categories: list[str],
-    max_pages: int,
-    age_min: int | None = None,
-    age_max: int | None = None,
-    saved_search_id: str | None = None,
-    search_query: str | None = None,
-):
-    from app.models import Advertisement, SavedSearch, ScrapeRun, ScrapeStatus
-    from app.scraper import upsert_profile
+async def _async_search_job(config: dict):
+    """Search ads with the site's own filters, then scrape the profiles behind new ads."""
+    from app.models import Advertisement, Profile, SavedSearch, ScrapeRun, ScrapeStatus
+    from app.scraper import _parse_ad_url, _parse_date, upsert_profile
     from app.scraper.browser import managed_browser
     from app.scraper.profile import scrape_ad_page, scrape_profile
-    from app.scraper.search import collect_ad_urls_from_listing, collect_ad_urls_from_search
-    from app.scraper import _parse_date
+    from app.scraper.search import search_ads
+
+    saved_search_id = config.get("saved_search_id")
+    age_min, age_max = config.get("age_min"), config.get("age_max")
 
     db = SessionLocal()
     run = ScrapeRun(
         started_at=datetime.utcnow(),
         status=ScrapeStatus.running,
         run_type="search",
-        search_config=_json.dumps({
-            "city_urls": city_urls,
-            "categories": categories,
-            "max_pages": max_pages,
-            "age_min": age_min,
-            "age_max": age_max,
-        }),
+        search_config=_json.dumps(config),
         saved_search_id=saved_search_id,
     )
     db.add(run)
     db.commit()
     run_id = run.id
-    logger.info(
-        "Zoekrun gestart (id=%s) voor %d steden, categorieën: %s, leeftijd: %s–%s",
-        run_id, len(city_urls), categories, age_min, age_max,
-    )
+    logger.info("Zoekrun gestart (id=%s): %s", run_id, config)
 
     def _refresh_db(current_db, error: Exception):
         if "stream" not in str(error).lower():
@@ -760,31 +728,29 @@ async def _async_search_job(
         return SessionLocal()
 
     try:
+        # 1. Filtered search via plain HTTP
+        ads, _ = await asyncio.to_thread(
+            search_ads, config, config.get("max_pages") or 5, _stop_event.is_set
+        )
+        all_ad_urls = [ad["url"] for ad in ads]
+        run.profiles_found = len(all_ad_urls)
+
+        # Ads of archived profiles were already dismissed → don't visit them again.
+        archived_ads: set[str] = set()
+        for i in range(0, len(all_ad_urls), 200):
+            archived_ads.update(
+                row[0]
+                for row in db.query(Advertisement.source_url)
+                    .join(Profile, Profile.id == Advertisement.profile_id)
+                    .filter(Advertisement.source_url.in_(all_ad_urls[i:i + 200]), Profile.is_archived == True)
+                    .all()
+            )
+        all_ad_urls = [u for u in all_ad_urls if u not in archived_ads]
+        run.profiles_skipped = run.profiles_processed = len(archived_ads)
+        db.commit()
+        logger.info("%d advertenties gevonden, waarvan %d van gearchiveerde profielen", len(ads), len(archived_ads))
+
         async with managed_browser() as context:
-            # 1. Collect ad URLs — via site search (saved searches) or city listing pages (manual)
-            all_ad_urls: list[str] = []
-            if search_query:
-                all_ad_urls = await collect_ad_urls_from_search(
-                    context, search_query, categories=categories or None
-                )
-            else:
-                for city_url in city_urls:
-                    if _stop_event.is_set():
-                        break
-                    try:
-                        found = await collect_ad_urls_from_listing(
-                            context, city_url, categories=categories or None, max_pages=max_pages
-                        )
-                        all_ad_urls.extend(found)
-                        logger.info("  %d advertentie-URLs gevonden op %s", len(found), city_url)
-                    except Exception as e:
-                        logger.warning("Fout bij verzamelen ads van %s: %s", city_url, e)
-                all_ad_urls = list(dict.fromkeys(all_ad_urls))
-
-            run.profiles_found = len(all_ad_urls)
-            db.commit()
-            logger.info("Totaal %d unieke advertentie-URLs gevonden", len(all_ad_urls))
-
             # 2. Process each ad URL
             for ad_url in all_ad_urls:
                 if _stop_event.is_set():
@@ -825,6 +791,22 @@ async def _async_search_job(
                             run = db.query(ScrapeRun).filter_by(id=run_id).first()
                         except Exception:
                             pass
+                        continue
+
+                    # New ad of an archived profile: remember the ad, leave the profile alone
+                    archived = db.query(Profile.id).filter_by(source_url=profile_url, is_archived=True).first()
+                    if archived:
+                        if not existing_ad:
+                            cat, title = _parse_ad_url(ad_url)
+                            now = datetime.utcnow()
+                            db.add(Advertisement(
+                                profile_id=archived[0], source_url=ad_url, category=cat, title=title,
+                                location=ad_data.get("location") or None,
+                                description=ad_data.get("description") or None,
+                                published_at=new_pub, first_seen=now, last_seen=now, is_active=True,
+                            ))
+                        run.profiles_skipped = (run.profiles_skipped or 0) + 1
+                        db.commit()
                         continue
 
                     db.commit()  # release connection held by the dedup query

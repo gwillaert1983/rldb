@@ -100,6 +100,7 @@ def init_db():
         last_run_at DATETIME,
         created_at DATETIME
     )"""))
+    _migrate(text("ALTER TABLE saved_searches ADD COLUMN filters TEXT"))
     _migrate(text("""INSERT INTO visits (profile_id, visited_at, note)
         SELECT id, visited_at, visited_note FROM profiles
         WHERE is_visited = 1 AND visited_at IS NOT NULL

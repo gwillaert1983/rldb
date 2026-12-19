@@ -48,7 +48,7 @@ CITY_DATA: list[tuple[str, str, float, float]] = [
     ("antwerpen", "putte",          51.0503,  4.6466),
     ("antwerpen", "bornem",         51.0981,  4.2400),
     ("antwerpen", "sint-amands",    51.0644,  4.2033),
-    ("antwerpen", "puurs",          51.0723,  4.2851),
+    ("antwerpen", "puurs-sint-amands",          51.0723,  4.2851),
     ("antwerpen", "niel",           51.1085,  4.3296),
     ("antwerpen", "hemiksem",       51.1470,  4.3460),
 
@@ -58,7 +58,6 @@ CITY_DATA: list[tuple[str, str, float, float]] = [
     ("brussel", "elsene",              50.8240,  4.3630),
     ("brussel", "schaarbeek",          50.8657,  4.3796),
     ("brussel", "sint-gillis",         50.8178,  4.3414),
-    ("brussel", "molenbeek",           50.8540,  4.3235),
     ("brussel", "sint-jans-molenbeek", 50.8540,  4.3235),
     ("brussel", "etterbeek",           50.8333,  4.3912),
     ("brussel", "jette",               50.8793,  4.3226),
@@ -86,12 +85,11 @@ CITY_DATA: list[tuple[str, str, float, float]] = [
     ("oost-vlaanderen", "zottegem",      50.8722,  3.8088),
     ("oost-vlaanderen", "geraardsbergen",50.7727,  3.8810),
     ("oost-vlaanderen", "wetteren",      51.0014,  3.8806),
-    ("oost-vlaanderen", "merelbeke",     51.0079,  3.7527),
+    ("oost-vlaanderen", "merelbeke-melle",     51.0079,  3.7527),
     ("oost-vlaanderen", "melle",         51.0005,  3.8183),
     ("oost-vlaanderen", "destelbergen",  51.0621,  3.7980),
-    ("oost-vlaanderen", "beveren-waas",  51.2147,  4.2564),
+    ("oost-vlaanderen", "beveren-kruibeke-zwijndrecht",  51.2147,  4.2564),
     ("oost-vlaanderen", "temse",         51.1283,  4.2112),
-    ("oost-vlaanderen", "kruibeke",      51.1783,  4.3109),
     ("oost-vlaanderen", "hamme",         51.0987,  4.1350),
     ("oost-vlaanderen", "buggenhout",    51.0226,  4.1944),
     ("oost-vlaanderen", "lebbeke",       51.0047,  4.1343),
@@ -114,7 +112,7 @@ CITY_DATA: list[tuple[str, str, float, float]] = [
     ("west-vlaanderen", "veurne",       51.0705,  2.6640),
     ("west-vlaanderen", "menen",        50.8007,  3.1230),
     ("west-vlaanderen", "waregem",      50.8817,  3.4240),
-    ("west-vlaanderen", "deinze",       50.9817,  3.5311),
+    ("oost-vlaanderen", "deinze",       50.9817,  3.5311),
     ("west-vlaanderen", "torhout",      51.0693,  3.1016),
     ("west-vlaanderen", "poperinge",    50.8554,  2.7269),
     ("west-vlaanderen", "izegem",       50.9163,  3.2140),
@@ -152,7 +150,7 @@ CITY_DATA: list[tuple[str, str, float, float]] = [
     ("limburg", "hasselt",        50.9307,  5.3378),
     ("limburg", "genk",           50.9651,  5.4996),
     ("limburg", "sint-truiden",   50.8188,  5.1892),
-    ("limburg", "tongeren",       50.7800,  5.4658),
+    ("limburg", "tongeren-borloon",       50.7800,  5.4658),
     ("limburg", "maaseik",        51.0993,  5.7815),
     ("limburg", "bree",           51.1385,  5.5943),
     ("limburg", "maasmechelen",   50.9618,  5.6906),
@@ -161,9 +159,8 @@ CITY_DATA: list[tuple[str, str, float, float]] = [
     ("limburg", "heusden-zolder", 51.0265,  5.2886),
     ("limburg", "lummen",         50.9812,  5.2040),
     ("limburg", "halen",          50.9479,  5.1115),
-    ("limburg", "diest",          50.9934,  5.0570),
     ("limburg", "herk-de-stad",   50.9409,  5.1643),
-    ("limburg", "bilzen",         50.8733,  5.5180),
+    ("limburg", "bilzen-hoeselt",         50.8733,  5.5180),
     ("limburg", "lanaken",        50.8747,  5.6482),
     ("limburg", "riemst",         50.8145,  5.5985),
     ("limburg", "zutendaal",      50.9224,  5.5815),
@@ -171,9 +168,8 @@ CITY_DATA: list[tuple[str, str, float, float]] = [
     ("limburg", "opglabbeek",     51.0491,  5.5900),
     ("limburg", "dilsen",         51.0215,  5.7230),
     ("limburg", "peer",           51.1283,  5.4585),
-    ("limburg", "neerpelt",       51.2273,  5.4354),
+    ("limburg", "pelt",       51.2273,  5.4354),
     ("limburg", "hamont-achel",   51.2573,  5.5373),
-    ("limburg", "overpelt",       51.2063,  5.4189),
 
     # Henegouwen / Hainaut
     ("henegouwen", "bergen",       50.4542,  3.9523),
@@ -221,7 +217,6 @@ CITY_DATA: list[tuple[str, str, float, float]] = [
     ("luik", "amay",       50.5483,  5.3172),
     ("luik", "waremme",    50.6961,  5.2560),
     ("luik", "hannut",     50.6732,  5.0830),
-    ("luik", "libramont",  50.0000,  5.3800),
 
     # Luxemburg (belgie)
     ("luxemburg", "arlon",     49.6847,  5.8157),
@@ -229,7 +224,7 @@ CITY_DATA: list[tuple[str, str, float, float]] = [
     ("luxemburg", "marche-en-famenne", 50.2287, 5.3441),
     ("luxemburg", "neufchateau", 49.8484, 5.4265),
     ("luxemburg", "virton",    49.5671,  5.5318),
-    ("luxemburg", "libramont", 49.9167,  5.3833),
+    ("luxemburg", "libramont-chevigny", 49.9167,  5.3833),
     ("luxemburg", "florenville", 49.7000, 5.3167),
     ("luxemburg", "bouillon",  49.7960,  5.0649),
     ("luxemburg", "vielsalm",  50.2857,  5.9098),
@@ -268,25 +263,10 @@ def get_city_coords(city_slug: str) -> tuple[float, float] | None:
     return None
 
 
-def cities_within_radius(center_slug: str, radius_km: float) -> list[str]:
-    """
-    Return redlights.be regio URLs for all cities within radius_km of center_slug.
-    Always includes the center city itself.
-    """
-    center = _CITY_INDEX.get(center_slug)
-    if center is None:
-        return []
-    _, c_lat, c_lon = center
-    result: list[str] = []
-    seen: set[str] = set()
-    for prov, slug, lat, lon in CITY_DATA:
-        key = f"{prov}/{slug}"
-        if key in seen:
-            continue
-        if haversine(c_lat, c_lon, lat, lon) <= radius_km:
-            seen.add(key)
-            result.append(f"{REGIO_BASE}/{prov}/{slug}.html")
-    return result
+def city_regio_url(city_slug: str) -> str | None:
+    """redlights.be listing URL of a city, or None if unknown."""
+    entry = _CITY_INDEX.get(city_slug)
+    return f"{REGIO_BASE}/{entry[0]}/{city_slug}.html" if entry else None
 
 
 def all_city_options() -> list[dict]:

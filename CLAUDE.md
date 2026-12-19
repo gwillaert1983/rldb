@@ -22,6 +22,7 @@ Privé dashboard dat redlights.be scrapet en profielen opslaat.
 - **`extra_data`**: JSON opgeslagen als TEXT in SQLite (niet JSONB). Filtering via ILIKE op de JSON-tekst.
 - **Paginatie**: Gebruikt JS `goToPage()` + `URLSearchParams` omdat multi-select herhaalde URL params genereert die niet in Jinja2 `<a href>` links passen.
 - **Advertentie scraping**: Ad-pagina's worden gescraped voor beschrijving, locatie en publicatiedatum. Alleen NIEUWE ad URLs (niet eerder in DB gezien) worden bezocht — bestaande ads worden overgeslagen. Logica in `app/scheduler.py` na `scrape_profile()`; `scrape_ad_page()` opent een nieuwe Playwright page per ad-URL.
+- **Gericht zoeken** (`/zoeken`, `app/scraper/search.py`): gebruikt de stadspagina's `/regio/{prov}/{stad}.html` met de filters van de site zelf (`c[]`, `d`, `nationality[]`, `possibilities[]`, …) via httpx, geen Playwright. **Nooit `/zoeken/?q=`**: dat redirect naar de ongefilterde homepage. Een onbekende stad geeft een gewone 200-pagina met advertenties uit heel België → `search_ads` controleert of de stad aangevinkt staat en gooit anders `SearchError`. Filter-id's staan in `search_options.json` (gekopieerd uit het filterformulier). Meerdere diensten = EN, andere filters = OF. Advertenties van gearchiveerde profielen worden niet opnieuw bezocht. `/ajax/?` staat in robots.txt → niet gebruiken.
 
 ## Bureausites (tab "Bureaus")
 
