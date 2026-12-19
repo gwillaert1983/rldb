@@ -5,9 +5,9 @@
     class="profile-card border-b border-gray-800/50 hover:bg-gray-800/30 transition cursor-pointer"
     onclick="openProfileRow(event, '{{ profile.id }}')">
   <td class="pl-3 py-2">
-    {% if profile.photos %}
-    <img src="{{ profile.photos[0].thumbnail_r2_url }}" alt=""
-         class="w-9 h-11 object-cover rounded-lg" loading="lazy">
+    {% if profile.cover_url %}
+    <img src="{{ profile.cover_url }}" alt=""
+         class="w-9 h-11 object-cover rounded-lg" loading="lazy" decoding="async">
     {% else %}
     <div class="w-9 h-11 bg-gray-800 rounded-lg"></div>
     {% endif %}

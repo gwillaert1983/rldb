@@ -21,6 +21,7 @@ def upload_bytes(data: bytes, key: str, content_type: str = "image/jpeg") -> str
         Key=key,
         Body=data,
         ContentType=content_type,
+        CacheControl="public, max-age=31536000, immutable",  # key = hash of the source URL
     )
     return f"{settings.R2_PUBLIC_URL.rstrip('/')}/{key}"
 

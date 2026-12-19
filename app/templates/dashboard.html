@@ -624,6 +624,8 @@ const _mainEl = document.querySelector('main');
 let _page = 1;
 let _hasMore = {{ 'true' if total_pages > 1 else 'false' }};
 let _loading = false;
+let _abort = null;
+let _listObserver = null;
 let _searchTimer = null;
 
 function _currentParams(page) {
@@ -639,15 +641,18 @@ function _currentParams(page) {
 }
 
 async function _fetchProfiles(page, replace, pages = 1) {
-  if (_loading) return;
+  if (_loading && !replace) return;
+  if (_abort) _abort.abort();  // a new filter wins from a page that is still loading
+  const ctl = _abort = new AbortController();
   _loading = true;
   document.getElementById('loading-indicator').classList.remove('hidden');
   const params = _currentParams(page);
   if (pages > 1) params.set('pages', pages);
+  let failed = false;
   try {
     // no-store: on back/forward Chrome would otherwise replay a stale cached response
-    const resp = await fetch('/profiles/more?' + params.toString(), { cache: 'no-store' });
-    if (!resp.ok) return;
+    const resp = await fetch('/profiles/more?' + params.toString(), { cache: 'no-store', signal: ctl.signal });
+    if (!resp.ok) { failed = true; return; }
     const data = await resp.json();
     const grid  = document.getElementById('view-grid');
     const tbody = document.querySelector('#view-list tbody');
@@ -669,10 +674,20 @@ async function _fetchProfiles(page, replace, pages = 1) {
     }
     _hasMore = data.has_more;
     if (window._onGridUpdated) window._onGridUpdated();
-  } catch(e) {}
+  } catch(e) { failed = true; }
   finally {
-    _loading = false;
-    document.getElementById('loading-indicator').classList.add('hidden');
+    if (_abort === ctl) {
+      _abort = null;
+      _loading = false;
+      document.getElementById('loading-indicator').classList.add('hidden');
+      // The observer only fires on a change: re-observe, so loading continues when the
+      // sentinel is still within the margin. Not after an error (would hammer the server).
+      if (_listObserver && !failed) {
+        const sentinel = document.getElementById('scroll-sentinel');
+        _listObserver.unobserve(sentinel);
+        _listObserver.observe(sentinel);
+      }
+    }
   }
 }
 
@@ -796,11 +811,12 @@ window.addEventListener('pageshow', e => {
 _restoreListState();
 
 // Infinite scroll via IntersectionObserver on the scrollable <main>
-new IntersectionObserver(entries => {
-  if (entries[0].isIntersecting && _hasMore && !_loading) {
+_listObserver = new IntersectionObserver(entries => {
+  if (entries[entries.length - 1].isIntersecting && _hasMore && !_loading) {
     _fetchProfiles(_page + 1, false);
   }
-}, { root: _mainEl, rootMargin: '200px' }).observe(document.getElementById('scroll-sentinel'));
+}, { root: _mainEl, rootMargin: '1500px' });  // load well ahead of the scroll position
+_listObserver.observe(document.getElementById('scroll-sentinel'));
 
 // --- Dual-thumb range sliders ---
 (function() {

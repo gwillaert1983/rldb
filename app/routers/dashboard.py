@@ -1,5 +1,7 @@
 import json
 import math
+import time
+
 import pytz
 from datetime import datetime, timedelta
 from typing import List
@@ -7,10 +9,10 @@ from typing import List
 from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session, selectinload
-from sqlalchemy import case, cast, exists, func, or_, Integer as SAInteger
+from sqlalchemy import case, cast, exists, func, or_, text, Integer as SAInteger
 
 from app.dependencies import get_db, require_login
-from app.models import Advertisement, Profile, ScrapeRun, Visit
+from app.models import Advertisement, Photo, Profile, ScrapeRun, Visit
 from app.templates_config import templates
 
 # Comprehensive Belgian municipality → province mapping
@@ -182,7 +184,11 @@ EXTRA_LABELS = {
 
 router = APIRouter()
 
-PAGE_SIZE = 24
+PAGE_SIZE = 48
+
+# Filter dropdowns change slowly but need all profiles → cache them per view.
+DROPDOWN_TTL = 600  # seconds
+_dropdown_cache: dict[str, tuple[float, dict]] = {}
 
 _TZ = pytz.timezone("Europe/Brussels")
 
@@ -345,84 +351,89 @@ def _build_profile_query(db, q, gender, location, province, nationality, languag
     return query
 
 
+def _fetch_page(query, page: int, limit: int = PAGE_SIZE, with_visits: bool = False) -> list[Profile]:
+    """One page of a list, with `cover_url` (first photo only) set on every profile.
+
+    Don't load Profile.photos here: that is ~10 rows per card where one is shown.
+    """
+    if with_visits:
+        query = query.options(selectinload(Profile.visits))
+    profiles = (
+        query.order_by(Profile.last_scraped.desc())
+        .offset((page - 1) * PAGE_SIZE)
+        .limit(limit)
+        .all()
+    )
+    covers = {}
+    if profiles:
+        # SQLite: with a single min(), the bare column comes from that same row
+        covers = {
+            row[0]: row[1]
+            for row in query.session.query(Photo.profile_id, Photo.thumbnail_r2_url, func.min(Photo.position))
+            .filter(Photo.profile_id.in_([p.id for p in profiles]))
+            .group_by(Photo.profile_id)
+        }
+    for p in profiles:
+        p.cover_url = covers.get(p.id)
+    return profiles
+
+
 def _dropdown_values(db, archived_only=False, contacted_only=False, visited_only=False,
                      favourite_only=False):
-    """Return distinct filter dropdown values."""
-    base_filter = [Profile.is_active == True]
-    if archived_only:
-        base_filter.append(Profile.is_archived == True)
-    if contacted_only:
-        base_filter.append(Profile.is_contacted == True)
-    if visited_only:
-        base_filter.append(Profile.is_visited == True)
-    if favourite_only:
-        base_filter.append(Profile.is_favourite == True)
+    """Return distinct filter dropdown values (cached for DROPDOWN_TTL)."""
+    scope = " AND ".join(
+        ["is_active = 1"]
+        + [col + " = 1" for col, on in (
+            ("is_archived", archived_only), ("is_contacted", contacted_only),
+            ("is_visited", visited_only), ("is_favourite", favourite_only),
+        ) if on]
+    )
+    cached = _dropdown_cache.get(scope)
+    if cached and time.monotonic() - cached[0] < DROPDOWN_TTL:
+        return cached[1]
 
-    distinct_locations = [
-        row[0]
-        for row in db.query(Profile.location)
-        .filter(*base_filter, Profile.location.isnot(None), Profile.location != "")
-        .distinct()
-        .order_by(Profile.location)
-        .all()
-    ]
-    location_set = set(distinct_locations)
-    distinct_provinces = [
-        prov for prov, cities in PROVINCE_CITIES.items()
-        if any(c in location_set for c in cities)
-    ]
+    # Let the database extract the distinct values: fetching extra_data of every
+    # profile is >4 MB per page view. Services always come from all active profiles.
+    doc = "CASE WHEN json_valid(extra_data) THEN extra_data ELSE '{}' END"
+    found: dict[str, set[str]] = {"loc": set(), "nat": set(), "lang": set(), "svc": set(), "adloc": set(), "adcat": set()}
+    for kind, value in db.execute(text(f"""
+        SELECT DISTINCT 'loc', location FROM profiles WHERE {scope}
+        UNION ALL SELECT DISTINCT 'nat', json_extract({doc}, '$.nationality') FROM profiles WHERE {scope}
+        UNION ALL SELECT DISTINCT 'lang', json_extract({doc}, '$.languages') FROM profiles WHERE {scope}
+        UNION ALL SELECT DISTINCT 'svc', s.value
+            FROM profiles, json_each({doc}, '$.services') c, json_each(c.value) s
+            WHERE is_active = 1 AND c.type = 'array'
+        UNION ALL SELECT DISTINCT 'adloc', location FROM advertisements WHERE is_active = 1
+        UNION ALL SELECT DISTINCT 'adcat', category FROM advertisements
+    """)):
+        if not value:
+            continue
+        value = str(value)
+        if kind == "lang":  # "Nederlands, Frans" or a JSON list
+            parts = json.loads(value) if value.startswith("[") else value.split(",")
+            found[kind].update(p.strip() for p in parts if p.strip())
+        elif kind in ("nat", "svc"):
+            if value.strip():
+                found[kind].add(value.strip())
+        else:
+            found[kind].add(value)
 
-    _nationalities: set[str] = set()
-    _languages: set[str] = set()
-    _services: set[str] = set()
-    # Nationalities/languages scoped to current view; services always from all active profiles
-    for (ed,) in (
-        db.query(Profile.extra_data)
-        .filter(*base_filter, Profile.extra_data.isnot(None), Profile.extra_data != "")
-        .all()
-    ):
-        try:
-            d = json.loads(ed)
-            if d.get("nationality"):
-                _nationalities.add(str(d["nationality"]).strip())
-            if d.get("languages"):
-                langs = d["languages"]
-                if isinstance(langs, list):
-                    _languages.update(l.strip() for l in langs if l.strip())
-                else:
-                    _languages.update(l.strip() for l in str(langs).split(",") if l.strip())
-            svcs = d.get("services", {})
-            if isinstance(svcs, dict):
-                for items in svcs.values():
-                    if isinstance(items, list):
-                        _services.update(i.strip() for i in items if i.strip())
-        except Exception:
-            pass
-
-    # Services always from all active profiles (not scoped to subset)
-    if archived_only or contacted_only or visited_only or favourite_only:
-        for (ed,) in (
-            db.query(Profile.extra_data)
-            .filter(Profile.is_active == True, Profile.extra_data.isnot(None), Profile.extra_data != "")
-            .all()
-        ):
-            try:
-                d = json.loads(ed)
-                svcs = d.get("services", {})
-                if isinstance(svcs, dict):
-                    for items in svcs.values():
-                        if isinstance(items, list):
-                            _services.update(i.strip() for i in items if i.strip())
-            except Exception:
-                pass
-
-    return {
-        "distinct_locations": distinct_locations,
-        "distinct_provinces": distinct_provinces,
-        "distinct_nationalities": sorted(_nationalities),
-        "distinct_languages": sorted(_languages),
-        "distinct_services": sorted(_services),
+    result = {
+        "distinct_locations": sorted(found["loc"]),
+        "distinct_provinces": [
+            prov for prov, cities in PROVINCE_CITIES.items()
+            if any(c in found["loc"] for c in cities)
+        ],
+        "distinct_nationalities": sorted(found["nat"]),
+        "distinct_languages": sorted(found["lang"]),
+        "distinct_services": sorted(found["svc"]),
+        "distinct_ad_locations": sorted(found["adloc"]),
+        "distinct_ad_categories": [
+            c for c in ("escort", "massage", "prive-ontvangst", "shemale") if c in found["adcat"]
+        ],
     }
+    _dropdown_cache[scope] = (time.monotonic(), result)
+    return result
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -458,25 +469,6 @@ def profile_list(
 
     dropdowns = _dropdown_values(db)
 
-    distinct_ad_locations = [
-        row[0]
-        for row in db.query(Advertisement.location)
-        .filter(Advertisement.location.isnot(None), Advertisement.location != "", Advertisement.is_active == True)
-        .distinct()
-        .order_by(Advertisement.location)
-        .all()
-    ]
-
-    _ALL_AD_CATEGORIES = ["escort", "massage", "prive-ontvangst", "shemale"]
-    _present_cats = {
-        row[0]
-        for row in db.query(Advertisement.category)
-        .filter(Advertisement.category.isnot(None), Advertisement.category != "")
-        .distinct()
-        .all()
-    }
-    distinct_ad_categories = [c for c in _ALL_AD_CATEGORIES if c in _present_cats]
-
     run_context = db.query(ScrapeRun).filter(ScrapeRun.id == run_id).first() if run_id else None
 
     query = _build_profile_query(
@@ -491,13 +483,7 @@ def profile_list(
         height_min=height_min, height_max=height_max,
     )
     total = query.count()
-    profiles = (
-        query.options(selectinload(Profile.photos))
-        .order_by(Profile.last_scraped.desc())
-        .offset((page - 1) * PAGE_SIZE)
-        .limit(PAGE_SIZE)
-        .all()
-    )
+    profiles = _fetch_page(query, page)
     total_pages = math.ceil(total / PAGE_SIZE) if total else 1
     filters_active = bool(
         gender or location or province or nationality or language or service
@@ -539,8 +525,6 @@ def profile_list(
             "run_filter": run_filter,
             "run_context": run_context,
             **dropdowns,
-            "distinct_ad_categories": distinct_ad_categories,
-            "distinct_ad_locations": distinct_ad_locations,
         },
     )
 
@@ -571,13 +555,7 @@ def archived_list(
         "", "", with_phone, with_photo, archived_only=True, service=service,
     )
     total = query.count()
-    profiles = (
-        query.options(selectinload(Profile.photos))
-        .order_by(Profile.last_scraped.desc())
-        .offset((page - 1) * PAGE_SIZE)
-        .limit(PAGE_SIZE)
-        .all()
-    )
+    profiles = _fetch_page(query, page)
     total_pages = math.ceil(total / PAGE_SIZE) if total else 1
     filters_active = bool(
         gender or location or province or nationality or language
@@ -646,13 +624,7 @@ def contacted_list(
         "", "", with_phone, with_photo, contacted_only=True, service=service,
     )
     total = query.count()
-    profiles = (
-        query.options(selectinload(Profile.photos))
-        .order_by(Profile.last_scraped.desc())
-        .offset((page - 1) * PAGE_SIZE)
-        .limit(PAGE_SIZE)
-        .all()
-    )
+    profiles = _fetch_page(query, page)
     total_pages = math.ceil(total / PAGE_SIZE) if total else 1
     filters_active = bool(
         gender or location or province or nationality or language
@@ -723,13 +695,7 @@ def visited_list(
         show_archived=True, service=service,
     )
     total = query.count()
-    profiles = (
-        query.options(selectinload(Profile.photos))
-        .order_by(Profile.last_scraped.desc())
-        .offset((page - 1) * PAGE_SIZE)
-        .limit(PAGE_SIZE)
-        .all()
-    )
+    profiles = _fetch_page(query, page, with_visits=True)
     total_pages = math.ceil(total / PAGE_SIZE) if total else 1
     filters_active = bool(
         gender or location or province or nationality or language
@@ -799,13 +765,7 @@ def favourite_list(
         "", "", with_phone, with_photo, favourite_only=True, service=service,
     )
     total = query.count()
-    profiles = (
-        query.options(selectinload(Profile.photos))
-        .order_by(Profile.last_scraped.desc())
-        .offset((page - 1) * PAGE_SIZE)
-        .limit(PAGE_SIZE)
-        .all()
-    )
+    profiles = _fetch_page(query, page)
     total_pages = math.ceil(total / PAGE_SIZE) if total else 1
     filters_active = bool(
         gender or location or province or nationality or language
@@ -1018,16 +978,12 @@ def profiles_more(
         weight_min=weight_min, weight_max=weight_max,
         height_min=height_min, height_max=height_max,
     )
-    total = query.count()
-    profiles = (
-        query.options(selectinload(Profile.photos))
-        .order_by(Profile.last_scraped.desc())
-        .offset((page - 1) * PAGE_SIZE)
-        .limit(PAGE_SIZE * pages)
-        .all()
-    )
-    # `pages` > 1 lets the client restore several infinite-scroll pages at once
-    has_more = (page - 1 + pages) * PAGE_SIZE < total
+    # `pages` > 1 lets the client restore several infinite-scroll pages at once.
+    # One extra row tells us whether there is more, without a separate count query.
+    limit = PAGE_SIZE * pages
+    profiles = _fetch_page(query, page, limit + 1, with_visits=bool(visited_only))
+    has_more = len(profiles) > limit
+    profiles = profiles[:limit]
 
     grid_html = templates.env.get_template("_grid_cards.html").render(profiles=profiles, visited_view=bool(visited_only))
     list_html = templates.env.get_template("_list_rows.html").render(profiles=profiles, visited_view=bool(visited_only))

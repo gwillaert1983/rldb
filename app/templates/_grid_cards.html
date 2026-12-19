@@ -7,12 +7,12 @@
   <a href="/profile/{{ profile.id }}" data-profile-link="{{ profile.id }}"
      class="absolute inset-0 z-[1] rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
      aria-label="{{ name }}"></a>
-  {% if profile.photos %}
+  {% if profile.cover_url %}
   <div class="aspect-[3/4] overflow-hidden bg-gray-800">
-    <img src="{{ profile.photos[0].thumbnail_r2_url }}"
+    <img src="{{ profile.cover_url }}"
          alt=""
          class="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-         loading="lazy">
+         loading="lazy" decoding="async">
   </div>
   {% else %}
   <div class="aspect-[3/4] bg-gray-800 flex items-center justify-center">
