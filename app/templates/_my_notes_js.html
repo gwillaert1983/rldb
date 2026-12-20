@@ -1,0 +1,137 @@
+<script>
+// --- Notities, bezoeknotities en WhatsApp-gesprek (_my_notes.html) ---
+const _el = id => document.getElementById(id);
+const _base = '/profile/' + _profileId + '/';
+let _noteUrl = null;
+
+async function _send(method, url, body) {
+  const form = body instanceof FormData;
+  try {
+    const r = await fetch(_base + url, { method, body: form ? body : body && JSON.stringify(body), headers: form || !body ? {} : { 'Content-Type': 'application/json' } });
+    const data = await r.json().catch(() => ({}));
+    return r.ok ? data : { error: r.status === 401 ? 'Je bent uitgelogd. Log opnieuw in.' : data.error || 'Opslaan mislukt, probeer opnieuw.' };
+  } catch (e) { return { error: 'Geen verbinding, probeer opnieuw.' }; }
+}
+
+// Without button: new note. A visit note has no date of its own, and emptying it removes it.
+function openNote(btn) {
+  _noteUrl = btn ? btn.dataset.url : null;
+  const isVisit = !!btn && !btn.dataset.date;
+  const text = btn ? btn.closest('.border-t').querySelector('[data-note-text]').textContent : '';
+  _el('note-title').textContent = isVisit ? 'Notitie bij dit bezoek' : btn ? 'Notitie wijzigen' : 'Notitie toevoegen';
+  _el('note-date').hidden = isVisit;
+  _el('note-date').value = (btn && btn.dataset.date) || new Date().toLocaleDateString('sv-SE');
+  _el('note-text').value = text;
+  _el('note-delete').hidden = !btn || (isVisit && !text);
+  _el('note-error').textContent = '';
+  _el('note-dialog').showModal();
+  _el('note-text').focus();
+}
+async function _noteDone(result) {
+  if (result.error) { _el('note-error').textContent = result.error; return; }
+  location.reload();
+}
+async function saveNote() {
+  const body = { text: _el('note-text').value, date: _el('note-date').value };
+  _noteDone(await _send(_noteUrl ? 'PUT' : 'POST', _noteUrl || 'notes', body));
+}
+async function deleteNote() {
+  if (!confirm('Notitie verwijderen?')) return;
+  _noteDone(_noteUrl.startsWith('visit/') ? await _send('PUT', _noteUrl, { text: '' }) : await _send('DELETE', _noteUrl));
+}
+
+let _importing = false, _imported = false;
+function openImport() {
+  _el('import-form').classList.remove('hidden');
+  _el('import-question').classList.add('hidden');
+  _el('import-status').textContent = '';
+  _el('chat-file').value = '';
+  _el('import-dialog').showModal();
+}
+function closeImport() { _el('import-dialog').close(); }
+_el('import-dialog').addEventListener('close', () => { if (_imported) location.reload(); });
+function importFile() {
+  const f = _el('chat-file').files[0];
+  if (!f) return;
+  if (f.size > 60 * 1024 * 1024) {
+    _el('import-status').textContent = "Dit bestand is te groot. Exporteer de chat opnieuw en kies 'Zonder media'.";
+    return;
+  }
+  _import(() => { const d = new FormData(); d.append('file', f); return d; });
+}
+function importText() {
+  const t = _el('chat-text').value;
+  if (!t.trim()) { _el('import-status').textContent = 'Plak eerst de berichten.'; return; }
+  _import(() => { const d = new FormData(); d.append('text', t); return d; });
+}
+async function _import(make, answers = {}) {
+  if (_importing) return;
+  _importing = true;
+  const status = _el('import-status');
+  _el('import-question').classList.add('hidden');
+  status.textContent = 'Bezig met importeren…';
+  const form = make();
+  for (const k in answers) form.append(k, answers[k]);
+  const r = await _send('POST', 'chat', form);
+  _importing = false;
+  _el('chat-file').value = '';
+  status.textContent = '';
+  if (r.error) { status.textContent = r.error; _el('import-form').classList.remove('hidden'); return; }
+  if (r.choose) {
+    const pick = (label, me) => [label, () => _import(make, { ...answers, me })];
+    return r.choose.length === 1
+      ? _ask(`Ben jij ${r.choose[0]}?`, [pick('Ja', r.choose[0]), pick('Nee', '-')])
+      : _ask('Wie ben jij in dit gesprek?', r.choose.map(n => pick(n, n)));
+  }
+  if (r.warning) return _ask(r.warning, [
+    ['Toch importeren', () => _import(make, { ...answers, me: answers.me || r.me, force: 1 })],
+    ['Niet importeren', openImportAgain],
+  ]);
+  _imported = true;
+  _el('import-form').classList.add('hidden');
+  status.textContent = r.added ? `${r.added} ${r.added === 1 ? 'bericht' : 'berichten'} toegevoegd.` : 'Alles stond er al in.';
+}
+function openImportAgain() { closeImport(); openImport(); }
+function _ask(text, options) {
+  _el('import-form').classList.add('hidden');
+  _el('import-question-text').textContent = text;
+  _el('import-answers').replaceChildren(...options.map(([label, run]) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = label; b.onclick = run;
+    b.className = 'tap min-h-[2.75rem] px-4 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 text-sm text-white';
+    return b;
+  }));
+  _el('import-question').classList.remove('hidden');
+}
+
+async function openChat() {
+  const box = _el('chat-messages');
+  box.textContent = 'Laden…';
+  _el('chat-dialog').showModal();
+  const r = await _send('GET', 'chat');
+  if (r.error) { box.textContent = 'Gesprek laden mislukt, probeer opnieuw.'; return; }
+  const out = document.createDocumentFragment();
+  let day = '';
+  for (const [at, mine, text] of r.messages) {
+    if (at.slice(0, 10) !== day) {
+      day = at.slice(0, 10);
+      const d = document.createElement('div');
+      d.className = 'text-center text-xs text-gray-400 py-2';
+      d.textContent = new Date(day + 'T12:00').toLocaleDateString('nl-BE', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+      out.append(d);
+    }
+    const m = document.createElement('div'), t = document.createElement('time');
+    m.className = 'msg' + (mine ? ' mine' : '');
+    m.textContent = text;                       // never as HTML
+    t.textContent = at.slice(11, 16);
+    m.append(t); out.append(m);
+  }
+  box.replaceChildren(out);
+  box.scrollTop = box.scrollHeight;
+}
+async function deleteChat() {
+  if (!confirm('Het hele gesprek uit RLDB verwijderen?')) return;
+  const r = await _send('DELETE', 'chat');
+  if (r.error) alert('Verwijderen mislukt, probeer opnieuw.'); else location.reload();
+}
+</script>

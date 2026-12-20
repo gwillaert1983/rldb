@@ -7,7 +7,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.database import init_db
-from app.routers import agency, auth, dashboard, search, settings, status
+from app.routers import agency, auth, contact, dashboard, search, settings, status
 from app.scheduler import shutdown_scheduler, start_scheduler
 
 logging.basicConfig(
@@ -37,3 +37,4 @@ app.include_router(status.router)
 app.include_router(settings.router)
 app.include_router(search.router)
 app.include_router(agency.router)
+app.include_router(contact.router)

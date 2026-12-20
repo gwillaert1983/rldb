@@ -327,7 +327,7 @@
       <h2 class="text-sm font-semibold text-gray-300">Recente zoekruns</h2>
     </div>
     {% if recent_runs %}
-    <table class="w-full text-sm">
+    <div class="overflow-x-auto"><table class="w-full text-sm">
       <thead>
         <tr class="text-xs text-gray-500 border-b border-gray-800">
           <th class="text-left px-5 py-2.5 font-medium">Gestart</th>
@@ -362,7 +362,7 @@
         </tr>
         {% endfor %}
       </tbody>
-    </table>
+    </table></div>
     {% else %}
     <p class="px-5 py-8 text-sm text-gray-600 text-center">Nog geen zoekruns uitgevoerd.</p>
     {% endif %}

@@ -1,3 +1,5 @@
+import logging
+
 import libsql_experimental as libsql
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
@@ -85,6 +87,8 @@ def init_db():
     _migrate(text("ALTER TABLE scraper_settings ADD COLUMN agency_interval_minutes INTEGER"))
     _migrate(text("ALTER TABLE scraper_settings ADD COLUMN whatsapp_template TEXT"))
     _migrate(text("ALTER TABLE scraper_settings ADD COLUMN whatsapp_template_en TEXT"))
+    _migrate(text("ALTER TABLE scraper_settings ADD COLUMN nl_enabled INTEGER NOT NULL DEFAULT 0"))
+    _move_contact_notes()
     _migrate(text("ALTER TABLE scrape_runs ADD COLUMN run_type TEXT DEFAULT 'full'"))
     _migrate(text("ALTER TABLE scrape_runs ADD COLUMN search_config TEXT"))
     _migrate(text("ALTER TABLE scrape_runs ADD COLUMN saved_search_id TEXT"))
@@ -129,6 +133,20 @@ def init_db():
             "WHERE status='running'"
         ))
         conn.commit()
+
+
+def _move_contact_notes():
+    """The single contacted_note became a list of dated notes (profile_notes). One transaction:
+    a note is only cleared once it has been copied."""
+    from sqlalchemy import text
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("""INSERT INTO profile_notes (id, profile_id, noted_at, text, created_at)
+                SELECT lower(hex(randomblob(16))), id, COALESCE(contacted_at, datetime('now')), contacted_note, datetime('now')
+                FROM profiles WHERE contacted_note IS NOT NULL AND trim(contacted_note) <> ''"""))
+            conn.execute(text("UPDATE profiles SET contacted_note = NULL WHERE contacted_note IS NOT NULL"))
+    except Exception:
+        logging.getLogger(__name__).exception("Contactnotities overzetten mislukt; oude notities blijven bewaard")
 
 
 def _migrate(stmt):

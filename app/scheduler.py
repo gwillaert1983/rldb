@@ -3,6 +3,7 @@ import json as _json
 import logging
 import re
 import threading
+import time
 from datetime import datetime
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -22,6 +23,10 @@ AGENCY_INTERVAL_MINUTES = 60
 _agency_lock = threading.Lock()
 _active_thread: threading.Thread | None = None
 _active_thread_type: str = "full"  # "full" or "search"
+
+# redlights.nl (setting nl_enabled) has few new profiles: join a run at most once per hour
+NL_INTERVAL_SECONDS = 55 * 60
+_last_nl: float | None = None
 
 
 def start_scheduler():
@@ -100,9 +105,10 @@ def scrape_is_running() -> bool:
 
 def start_scrape_thread() -> bool:
     """Start a scrape in a background thread. Returns False if already running."""
-    global _active_thread, _active_thread_type
+    global _active_thread, _active_thread_type, _last_nl
     if scrape_is_running():
         return False
+    _last_nl = None   # started by hand: always include redlights.nl
     _stop_event.clear()
     _active_thread_type = "full"
     _active_thread = threading.Thread(target=run_scrape_job, daemon=True)
@@ -288,6 +294,7 @@ def _passes_filter(extra: dict, s) -> bool:
 
 
 async def _async_scrape_job():
+    global _last_nl
     from app.models import Advertisement, Profile, ScrapeRun, ScrapeStatus, ScraperSettings
     from app.scraper import upsert_profile
     from app.scraper.browser import managed_browser
@@ -325,6 +332,12 @@ async def _async_scrape_job():
 
         async with managed_browser() as context:
             urls = await collect_profile_urls(context)
+            if (filter_settings and filter_settings.nl_enabled and not _stop_event.is_set()
+                    and (_last_nl is None or time.monotonic() - _last_nl > NL_INTERVAL_SECONDS)):
+                nl_urls = await collect_profile_urls(context, "nl")
+                if nl_urls:
+                    _last_nl = time.monotonic()
+                urls += nl_urls
             run.profiles_found = len(urls)
             db.commit()
 

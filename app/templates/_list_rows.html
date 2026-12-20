@@ -22,7 +22,7 @@
   </td>
   <td class="px-3 py-2 text-gray-400 text-xs">{{ ex.get('age', '—') }}</td>
   <td class="px-3 py-2 text-gray-400 text-xs truncate max-w-[90px]">{{ ex.get('nationality', '—') }}</td>
-  <td class="px-3 py-2 text-gray-400 text-xs">{{ profile.location or '—' }}</td>
+  <td class="px-3 py-2 text-gray-400 text-xs">{{ profile.location or '—' }}{% if '//www.redlights.nl/' in profile.source_url %} <span class="text-orange-300">NL</span>{% endif %}</td>
   <td class="px-3 py-2 text-gray-400 font-mono text-xs">{{ profile.phone or '—' }}</td>
   <td class="px-3 py-2 text-right text-gray-600 text-xs">
     {{ profile.last_scraped | to_local('%d/%m/%y') if profile.last_scraped else '—' }}

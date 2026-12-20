@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.dependencies import get_db, require_login
-from app.models import AgencyEvent, AgencyPhoto, AgencyProfile, Photo, Profile, ScrapeRun, ScrapeStatus, ScraperSettings
+from app.models import AgencyEvent, AgencyPhoto, AgencyProfile, Photo, Profile, ProfileNote, ScrapeRun, ScrapeStatus, ScraperSettings, WhatsappChat
 from app.routers.dashboard import _dropdown_values
 from app.storage import wipe_bucket
 from app.templates_config import templates
@@ -198,6 +198,7 @@ def save_planning(
     window_6_12: str = Form(""),
     window_12_18: str = Form(""),
     window_18_24: str = Form(""),
+    nl_enabled: str = Form(""),
 ):
     if isinstance(user, RedirectResponse):
         return user
@@ -217,6 +218,7 @@ def save_planning(
     s.window_6_12  = 1 if window_6_12  else 0
     s.window_12_18 = 1 if window_12_18 else 0
     s.window_18_24 = 1 if window_18_24 else 0
+    s.nl_enabled = 1 if nl_enabled else 0
     db.commit()
 
     try:
@@ -284,6 +286,8 @@ def settings_wipe(
 
     wipe_bucket()
     db.query(Photo).delete()
+    db.query(ProfileNote).delete()
+    db.query(WhatsappChat).delete()
     db.query(Profile).delete()
     db.query(AgencyEvent).delete()
     db.query(AgencyPhoto).delete()   # wipe_bucket() removed their files too

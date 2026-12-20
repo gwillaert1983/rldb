@@ -72,7 +72,7 @@
     {# Stretched link → detail page; the site chips below sit above it and open the original profile #}
     <a href="/bureaus/{{ person.key }}" aria-label="{{ person.profiles | map(attribute='name') | unique | join(' / ') }}"
        class="absolute inset-0 z-[1] rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"></a>
-    <div class="aspect-[3/4] bg-gray-800 overflow-hidden">
+    <div class="photo-box aspect-[3/4] bg-gray-800 overflow-hidden">
       {% if person.cover %}
       <img src="{{ person.cover }}" alt="" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition duration-300">
       {% else %}

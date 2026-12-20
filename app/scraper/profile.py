@@ -8,7 +8,7 @@ from app.scraper.browser import handle_age_gate
 
 logger = logging.getLogger(__name__)
 
-PHOTO_HOST = "a.rl.be"
+PHOTO_HOSTS = ("//a.rl.be/", "//photos.redlights.nl/")
 
 LABEL_MAP = {
     "Geslacht": "gender",
@@ -164,7 +164,7 @@ async def _extract_photo_urls(page) -> list[str]:
     seen: set[str] = set()
     urls: list[str] = []
     for href in hrefs:
-        if href and PHOTO_HOST in href and "/photos/" in href and href not in seen:
+        if href and any(h in href for h in PHOTO_HOSTS) and "/photos/" in href and href not in seen:
             seen.add(href)
             urls.append(href)
     if not urls:
@@ -270,7 +270,7 @@ async def _find_all_ad_urls(page) -> list[str]:
     try:
         hrefs = await page.evaluate("""
             () => {
-                const patterns = ['/prive-ontvangst/', '/escort/', '/massage/', '/shemale/'];
+                const patterns = ['/prive-ontvangst/', '/thuisontvangst/', '/escort/', '/massage/', '/shemale/'];
                 const seen = new Set();
                 const result = [];
                 for (const a of document.querySelectorAll('a[href$=".html"]')) {

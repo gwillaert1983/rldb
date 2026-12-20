@@ -70,6 +70,19 @@
           </select>
         </div>
 
+        {% if has_nl or site %}
+        <!-- Site -->
+        <div>
+          <label for="inp-site" class="block text-xs text-gray-500 mb-1">Site</label>
+          <select name="site" id="inp-site"
+                  class="w-full bg-gray-800 border border-gray-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-500">
+            <option value="">Alle</option>
+            <option value="be" {{ 'selected' if site == 'be' }}>Redlights.be</option>
+            <option value="nl" {{ 'selected' if site == 'nl' }}>Redlights.nl</option>
+          </select>
+        </div>
+        {% endif %}
+
         <!-- Provincie -->
         <div>
           <label class="block text-xs text-gray-500 mb-1">Provincie</label>
@@ -692,9 +705,9 @@ async function deleteSelected() {
   if (!n || _bulkBusy) return;
   if (!confirm(`${_n(n, 'profiel', 'profielen')} definitief verwijderen? Dit kan niet ongedaan gemaakt worden.\n\n` +
                'Staat een profiel nog online en past het in je filters, dan komt het bij een volgende scrape terug als nieuw. ' +
-               'Profielen met bezoeken blijven bewaard.')) return;
+               'Profielen met bezoeken, notities of een gesprek blijven bewaard.')) return;
   const r = await _bulk('/profiles/bulk-delete', 'Verwijderen', 'deleted');
-  showToast((r.failed ? 'Onderbroken: ' : '') + `${r.done} verwijderd` + (r.kept ? `, ${r.kept} met bezoeken bewaard` : ''));
+  showToast((r.failed ? 'Onderbroken: ' : '') + `${r.done} verwijderd` + (r.kept ? `, ${r.kept} met eigen gegevens bewaard` : ''));
 }
 
 async function restoreSelected() {
@@ -1019,6 +1032,7 @@ window._persistFilters = () => {
   const chk = id => { const el = document.getElementById(id); return el && el.checked ? '1' : ''; };
   localStorage.setItem(FILTER_KEY, JSON.stringify({
     q: val('inp-q'),
+    site: val('inp-site'),
     gender: val('inp-gender'),
     province: val('inp-province'),
     location: val('inp-location'),
@@ -1039,7 +1053,7 @@ document.getElementById('filter-form').addEventListener('submit', window._persis
 
 // Auto-redirect op kale /
 const urlParams = new URLSearchParams(window.location.search);
-const filterKeys = ['q', 'gender', 'province', 'location', 'nationality', 'language', 'service', 'ad_category', 'ad_location', 'with_phone', 'with_photo'];
+const filterKeys = ['q', 'site', 'gender', 'province', 'location', 'nationality', 'language', 'service', 'ad_category', 'ad_location', 'with_phone', 'with_photo'];
 const hasUrlFilters = filterKeys.some(k => urlParams.has(k) && urlParams.get(k));
 const hasActive = {{ 'true' if (filters_active or q) else 'false' }};
 
@@ -1049,6 +1063,7 @@ if (!hasUrlFilters && !hasActive) {
     if (saved) {
       const p = new URLSearchParams();
       if (saved.q) p.set('q', saved.q);
+      if (saved.site) p.set('site', saved.site);
       if (saved.gender) p.set('gender', saved.gender);
       if (saved.province) p.set('province', saved.province);
       if (saved.location) p.set('location', saved.location);

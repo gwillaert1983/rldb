@@ -33,7 +33,7 @@
       <a href="/profile/{{ profile.id }}"
          class="shrink-0 w-24 group">
         {% if profile.photos %}
-        <div class="aspect-[3/4] overflow-hidden rounded-lg bg-gray-800 mb-1.5">
+        <div class="photo-box aspect-[3/4] overflow-hidden rounded-lg bg-gray-800 mb-1.5">
           <img src="{{ profile.photos[0].thumbnail_r2_url }}"
                alt="{{ profile.display_name or profile.username }}"
                class="w-full h-full object-cover group-hover:scale-105 transition duration-300">
@@ -74,7 +74,7 @@
       <a href="/profile/{{ profile.id }}"
          class="shrink-0 w-24 group">
         {% if profile.photos %}
-        <div class="aspect-[3/4] overflow-hidden rounded-lg bg-gray-800 mb-1.5">
+        <div class="photo-box aspect-[3/4] overflow-hidden rounded-lg bg-gray-800 mb-1.5">
           <img src="{{ profile.photos[0].thumbnail_r2_url }}"
                alt="{{ profile.display_name or profile.username }}"
                class="w-full h-full object-cover group-hover:scale-105 transition duration-300">

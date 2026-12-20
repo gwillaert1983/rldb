@@ -11,7 +11,7 @@ AGE_GATE_SELECTORS = [
     "button:has-text('I am 18')",
     "button:has-text('18+')",
     "a:has-text('I am 18')",
-    "a:has-text('Enter')",
+    "a:text-is('Enter')",   # exact: has-text also matches the city link "Deventer"
     "[data-testid='age-gate-confirm']",
 ]
 

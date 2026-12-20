@@ -27,7 +27,7 @@ def _parse_date(s: str) -> Optional[datetime]:
 
 
 def _parse_ad_url(url: str) -> tuple[str, str]:
-    cats = ["prive-ontvangst", "escort", "massage", "shemale"]
+    cats = ["prive-ontvangst", "thuisontvangst", "escort", "massage", "shemale"]
     cat = next((c for c in cats if f"/{c}/" in url), "")
     slug = url.rstrip("/").rsplit("/", 1)[-1].replace(".html", "")
     title = re.sub(r"-(\d+)$", "", slug).replace("-", " ").title()

@@ -1,0 +1,153 @@
+{# Card "Mijn notities" on the profile page: contact status, dated notes, WhatsApp chat, visits.
+   Expects profile, notes (newest first), chat (row without messages, or None). Script: _my_notes_js.html #}
+{% set field = 'bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white w-full focus:outline-none focus:ring-1 focus:ring-blue-500' %}
+{% set small = 'tap h-9 px-3 rounded-lg border border-gray-700 text-sm text-gray-200 hover:border-gray-500 transition' %}
+<div class="bg-gray-900 border border-gray-800 rounded-xl p-5 space-y-6" id="my-notes">
+  <h2 class="text-sm font-semibold text-gray-300">Mijn notities</h2>
+
+  <section>
+    <div class="flex flex-wrap items-center gap-2">
+      <button id="btn-contacted" onclick="toggleStatus('contacted')"
+              class="tap h-9 px-3 text-sm border rounded-lg transition
+                     {% if profile.is_contacted %}border-green-700 text-green-400 hover:border-green-500{% else %}border-gray-700 text-gray-300 hover:text-green-400 hover:border-green-700{% endif %}">
+        {% if profile.is_contacted %}✓ Gecontacteerd{% else %}Gecontacteerd{% endif %}
+      </button>
+      {% if profile.is_contacted and profile.contacted_at %}<span class="text-sm text-gray-400">{{ profile.contacted_at | to_local('%d/%m/%Y') }}</span>{% endif %}
+      <button type="button" onclick="openNote()" class="{{ small }} ml-auto">Notitie toevoegen</button>
+    </div>
+    <div id="form-contacted" class="hidden mt-3 space-y-2">
+      <input type="date" id="date-contacted" aria-label="Datum van het contact" class="{{ field }}">
+      <textarea id="note-contacted" rows="3" aria-label="Notitie" placeholder="Notitie (mag leeg blijven)" class="{{ field }}"></textarea>
+      <div class="flex gap-2">
+        <button onclick="saveStatus('contacted')" class="tap h-10 bg-green-800 hover:bg-green-700 text-white text-sm px-4 rounded-lg transition">Opslaan</button>
+        <button onclick="hideForm('contacted')" class="tap h-10 px-3 text-gray-400 hover:text-gray-200 text-sm transition">Annuleren</button>
+      </div>
+    </div>
+    {% for note in notes %}
+    <div class="mt-3 pt-3 border-t border-gray-800 flex gap-3">
+      <div class="flex-1 min-w-0">
+        <div class="text-xs text-gray-400">{{ note.noted_at | to_local('%d/%m/%Y') }}</div>
+        <p class="text-sm text-gray-200 whitespace-pre-line break-words mt-0.5" data-note-text>{{ note.text }}</p>
+      </div>
+      <button type="button" onclick="openNote(this)" data-url="notes/{{ note.id }}" data-date="{{ note.noted_at | to_local('%Y-%m-%d') }}"
+              class="tap shrink-0 self-start text-sm text-blue-300 hover:text-blue-200 p-2 -m-2">Wijzig</button>
+    </div>
+    {% endfor %}
+  </section>
+
+  <section>
+    <div class="flex flex-wrap items-center gap-2">
+      <h3 class="text-sm font-medium text-gray-200">WhatsApp-gesprek</h3>
+      <button type="button" onclick="openImport()" class="{{ small }} ml-auto">{{ 'Bijwerken' if chat else 'Importeren' }}</button>
+    </div>
+    {% if chat %}
+    <p class="text-sm text-gray-400 mt-1">{{ chat.message_count }} {{ 'bericht' if chat.message_count == 1 else 'berichten' }}, laatste op {{ chat.last_at.strftime('%d/%m/%Y om %H:%M') }}</p>
+    <button type="button" onclick="openChat()" class="tap mt-2 h-10 px-4 rounded-lg bg-gray-800 hover:bg-gray-700 text-sm text-white transition">Gesprek lezen</button>
+    {% endif %}
+  </section>
+
+  <section>
+    <div class="flex flex-wrap items-center gap-2">
+      <h3 class="text-sm font-medium text-gray-200">Bezocht{% if profile.visits %} ({{ profile.visits | length }}){% endif %}</h3>
+      <button onclick="showAddVisit()" class="{{ small }} ml-auto">Bezoek toevoegen</button>
+    </div>
+    <div id="form-add-visit" class="hidden mt-3 bg-gray-800/60 rounded-xl p-3 space-y-2.5">
+      <div>
+        <label for="visit-date" class="block text-xs text-gray-400 mb-1">Datum</label>
+        <input type="date" id="visit-date" class="{{ field }}">
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        {% for id, label in [('visit-amount', 'Bedrag €'), ('visit-hotel', 'Hotel €'), ('visit-extra', 'Extra €')] %}
+        <div>
+          <label for="{{ id }}" class="block text-xs text-gray-400 mb-1">{{ label }}</label>
+          <input type="number" inputmode="decimal" id="{{ id }}" placeholder="0" step="0.01" min="0" class="{{ field }}">
+        </div>
+        {% endfor %}
+      </div>
+      <div>
+        <label for="visit-note" class="block text-xs text-gray-400 mb-1">Notitie</label>
+        <textarea id="visit-note" rows="3" placeholder="Mag leeg blijven" class="{{ field }}"></textarea>
+      </div>
+      <div class="flex gap-2 pt-1">
+        <button onclick="saveVisit()" class="tap flex-1 h-10 bg-purple-800 hover:bg-purple-700 text-white text-sm rounded-lg transition font-medium">Opslaan</button>
+        <button onclick="hideAddVisit()" class="tap h-10 px-4 text-gray-400 hover:text-gray-200 text-sm transition">Annuleren</button>
+      </div>
+    </div>
+    {% for visit in profile.visits | sort(attribute='visited_at', reverse=True) %}
+    {% set total = (visit.amount or 0) + (visit.hotel_cost or 0) + (visit.extra_cost or 0) %}
+    <div class="mt-3 pt-3 border-t border-gray-800">
+      <div class="flex items-start gap-3 text-sm">
+        <span class="text-gray-400 shrink-0">{{ visit.visited_at | to_local('%d/%m/%Y') }}</span>
+        <div class="flex-1 min-w-0">
+          <span class="text-purple-300 font-medium tabular-nums">€ {{ "%.2f" | format(total) }}</span>
+          {% if visit.hotel_cost or visit.extra_cost %}
+          <span class="text-gray-400 text-xs">({{ "%.0f" | format(visit.amount or 0) }}{% if visit.hotel_cost %} + {{ "%.0f" | format(visit.hotel_cost) }} hotel{% endif %}{% if visit.extra_cost %} + {{ "%.0f" | format(visit.extra_cost) }} extra{% endif %})</span>
+          {% endif %}
+        </div>
+        <button type="button" onclick="openNote(this)" data-url="visit/{{ visit.id }}/note"
+                class="tap shrink-0 text-sm text-blue-300 hover:text-blue-200 p-2 -m-2">{{ 'Wijzig notitie' if visit.note else 'Notitie' }}</button>
+        <button onclick="deleteVisit({{ visit.id }})" aria-label="Bezoek verwijderen" class="tap shrink-0 text-gray-400 hover:text-red-400 transition p-2 -m-2 ml-0">✕</button>
+      </div>
+      <p class="text-sm text-gray-200 whitespace-pre-line break-words mt-1 empty:hidden" data-note-text>{{ visit.note or '' }}</p>
+    </div>
+    {% else %}
+    <p class="text-sm text-gray-400 mt-1">Nog niet bezocht</p>
+    {% endfor %}
+  </section>
+</div>
+
+<style>
+  dialog.sheet { margin: auto; padding: 0; width: min(32rem, calc(100vw - 1.5rem)); max-height: 85dvh; border: 1px solid #1f2937; border-radius: 1rem; background: #111827; color: #e5e7eb; }
+  dialog.sheet::backdrop { background: rgb(0 0 0 / .7); }
+  #chat-dialog[open] { display: flex; flex-direction: column; height: 85dvh; }
+  .msg { max-width: 82%; padding: .45rem .7rem; border-radius: .9rem; font-size: .9375rem; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; background: #1f2937; }
+  .msg.mine { margin-left: auto; background: #14532d; }
+  .msg time { display: block; font-size: .7rem; color: #9ca3af; text-align: right; }
+</style>
+
+<dialog id="note-dialog" class="sheet" aria-labelledby="note-title">
+  <form method="dialog" class="p-5 space-y-3" onsubmit="event.preventDefault(); saveNote()">
+    <h3 id="note-title" class="text-base font-medium text-white">Notitie</h3>
+    <input type="date" id="note-date" aria-label="Datum" class="{{ field }}">
+    <textarea id="note-text" rows="6" maxlength="5000" aria-label="Notitie" class="{{ field }}"></textarea>
+    <p id="note-error" role="alert" class="text-sm text-red-300 empty:hidden"></p>
+    <div class="flex items-center gap-2">
+      <button type="submit" class="tap h-11 px-5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium">Opslaan</button>
+      <button type="button" onclick="this.closest('dialog').close()" class="tap h-11 px-3 text-sm text-gray-300 hover:text-white">Annuleren</button>
+      <button type="button" id="note-delete" onclick="deleteNote()" class="tap h-11 px-3 ml-auto text-sm text-red-300 hover:text-red-200">Verwijderen</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="import-dialog" class="sheet" aria-labelledby="import-title">
+  <div class="p-5 space-y-4">
+    <h3 id="import-title" class="text-base font-medium text-white">WhatsApp-gesprek importeren</h3>
+    <div id="import-form" class="space-y-4">
+      <p class="text-sm text-gray-300">Open het gesprek in WhatsApp, tik bovenaan op de naam en kies Exporteer chat, Zonder media. Bewaar de zip in Bestanden en kies hem hier.</p>
+      <label class="tap flex items-center justify-center h-12 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium cursor-pointer focus-within:ring-2 focus-within:ring-blue-300">
+        Zip of tekstbestand kiezen
+        <input type="file" id="chat-file" accept=".zip,.txt,application/zip,text/plain" class="sr-only" onchange="importFile()">
+      </label>
+      <div class="space-y-2">
+        <label for="chat-text" class="block text-sm text-gray-300">Of plak de berichten</label>
+        <textarea id="chat-text" rows="4" placeholder="[20/12/2026, 14:03:22] Naam: bericht" class="{{ field }}"></textarea>
+        <button type="button" onclick="importText()" class="{{ small }}">Geplakte tekst importeren</button>
+      </div>
+    </div>
+    <div id="import-question" class="hidden space-y-3">
+      <p id="import-question-text" class="text-sm text-gray-200"></p>
+      <div id="import-answers" class="flex flex-wrap gap-2"></div>
+    </div>
+    <p id="import-status" role="status" class="text-sm text-gray-200 empty:hidden"></p>
+    <button type="button" onclick="closeImport()" class="tap h-10 text-sm text-gray-300 hover:text-white">Sluiten</button>
+  </div>
+</dialog>
+
+<dialog id="chat-dialog" class="sheet" aria-labelledby="chat-title">
+  <div class="flex items-center gap-3 px-4 py-2 border-b border-gray-800 shrink-0">
+    <h3 id="chat-title" class="flex-1 min-w-0 truncate text-base font-medium text-white">{{ profile.display_name or profile.username or 'Gesprek' }}</h3>
+    <button type="button" onclick="deleteChat()" class="tap h-11 px-2 text-sm text-red-300 hover:text-red-200">Verwijderen</button>
+    <button type="button" onclick="this.closest('dialog').close()" aria-label="Sluiten" class="tap w-11 h-11 text-xl text-gray-300 hover:text-white">✕</button>
+  </div>
+  <div id="chat-messages" class="flex-1 overflow-y-auto overscroll-contain p-4 space-y-1.5" tabindex="0" aria-label="Berichten"></div>
+</dialog>

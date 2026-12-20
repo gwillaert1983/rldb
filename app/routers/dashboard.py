@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import case, cast, exists, func, or_, text, Integer as SAInteger
 
 from app.dependencies import get_db, require_login
-from app.models import Advertisement, Photo, Profile, ScraperSettings, ScrapeRun, Visit
+from app.models import Advertisement, Photo, Profile, ProfileNote, ScraperSettings, ScrapeRun, Visit, WhatsappChat
 from app.phone import looks_like_phone, phone_core, phone_matches
 from app.templates_config import templates
 from app.whatsapp import wa_language, wa_link
@@ -261,7 +261,7 @@ def _build_profile_query(db, q, gender, location, province, nationality, languag
                           run_id="", run_filter="",
                           contacted_only=False, visited_only=False,
                           favourite_only=False, hide_favourites=False,
-                          service="",
+                          service="", site="",
                           age_min=None, age_max=None,
                           weight_min=None, weight_max=None,
                           height_min=None, height_max=None):
@@ -293,6 +293,8 @@ def _build_profile_query(db, q, gender, location, province, nationality, languag
             | Profile.phone.ilike(like)
             | Profile.extra_data.ilike(like)
         )
+    if site in ("be", "nl"):
+        query = query.filter(Profile.source_url.like(f"https://www.redlights.{site}/%"))
     if gender:
         query = query.filter(Profile.extra_data.contains(f'"gender": "{gender}"'))
     if province and province in PROVINCE_CITIES:
@@ -399,7 +401,7 @@ def _dropdown_values(db, archived_only=False, contacted_only=False, visited_only
     # Let the database extract the distinct values: fetching extra_data of every
     # profile is >4 MB per page view. Services always come from all active profiles.
     doc = "CASE WHEN json_valid(extra_data) THEN extra_data ELSE '{}' END"
-    found: dict[str, set[str]] = {"loc": set(), "nat": set(), "lang": set(), "svc": set(), "adloc": set(), "adcat": set()}
+    found: dict[str, set[str]] = {"loc": set(), "nat": set(), "lang": set(), "svc": set(), "adloc": set(), "adcat": set(), "site": set()}
     for kind, value in db.execute(text(f"""
         SELECT DISTINCT 'loc', location FROM profiles WHERE {scope}
         UNION ALL SELECT DISTINCT 'nat', json_extract({doc}, '$.nationality') FROM profiles WHERE {scope}
@@ -409,6 +411,8 @@ def _dropdown_values(db, archived_only=False, contacted_only=False, visited_only
             WHERE is_active = 1 AND c.type = 'array'
         UNION ALL SELECT DISTINCT 'adloc', location FROM advertisements WHERE is_active = 1
         UNION ALL SELECT DISTINCT 'adcat', category FROM advertisements
+        UNION ALL SELECT DISTINCT 'site', CASE WHEN source_url LIKE 'https://www.redlights.nl/%' THEN 'nl' ELSE 'be' END
+            FROM profiles WHERE {scope}
     """)):
         if not value:
             continue
@@ -431,9 +435,10 @@ def _dropdown_values(db, archived_only=False, contacted_only=False, visited_only
         "distinct_nationalities": sorted(found["nat"]),
         "distinct_languages": sorted(found["lang"]),
         "distinct_services": sorted(found["svc"]),
+        "has_nl": "nl" in found["site"],
         "distinct_ad_locations": sorted(found["adloc"]),
         "distinct_ad_categories": [
-            c for c in ("escort", "massage", "prive-ontvangst", "shemale") if c in found["adcat"]
+            c for c in ("escort", "massage", "prive-ontvangst", "thuisontvangst", "shemale") if c in found["adcat"]
         ],
     }
     _dropdown_cache[scope] = (time.monotonic(), result)
@@ -445,6 +450,7 @@ def profile_list(
     request: Request,
     page: int = Query(1, ge=1),
     q: str = Query(""),
+    site: str = Query(""),
     gender: str = Query(""),
     location: str = Query(""),
     nationality: List[str] = Query([]),
@@ -480,7 +486,7 @@ def profile_list(
         ad_category, ad_location, with_phone, with_photo,
         show_archived=bool(show_archived),
         hide_favourites=not bool(show_favourites),
-        service=service,
+        service=service, site=site,
         run_id=run_id, run_filter=run_filter,
         age_min=age_min, age_max=age_max,
         weight_min=weight_min, weight_max=weight_max,
@@ -490,7 +496,7 @@ def profile_list(
     profiles = _fetch_page(query, page)
     total_pages = math.ceil(total / PAGE_SIZE) if total else 1
     filters_active = bool(
-        gender or location or province or nationality or language or service
+        site or gender or location or province or nationality or language or service
         or ad_category or ad_location or with_phone or with_photo or show_archived
         or age_min or age_max or weight_min or weight_max or height_min or height_max
     )
@@ -505,6 +511,7 @@ def profile_list(
             "total_pages": total_pages,
             "page_size": PAGE_SIZE,
             "q": q,
+            "site": site,
             "gender": gender,
             "location": location,
             "province": province,
@@ -538,6 +545,7 @@ def archived_list(
     request: Request,
     page: int = Query(1, ge=1),
     q: str = Query(""),
+    site: str = Query(""),
     gender: str = Query(""),
     location: str = Query(""),
     nationality: str = Query(""),
@@ -556,13 +564,13 @@ def archived_list(
 
     query = _build_profile_query(
         db, q, gender, location, province, nationality, language,
-        "", "", with_phone, with_photo, archived_only=True, service=service,
+        "", "", with_phone, with_photo, archived_only=True, service=service, site=site,
     )
     total = query.count()
     profiles = _fetch_page(query, page)
     total_pages = math.ceil(total / PAGE_SIZE) if total else 1
     filters_active = bool(
-        gender or location or province or nationality or language
+        site or gender or location or province or nationality or language
         or with_phone or with_photo or service
     )
 
@@ -576,6 +584,7 @@ def archived_list(
             "total_pages": total_pages,
             "page_size": PAGE_SIZE,
             "q": q,
+            "site": site,
             "gender": gender,
             "location": location,
             "province": province,
@@ -607,6 +616,7 @@ def contacted_list(
     request: Request,
     page: int = Query(1, ge=1),
     q: str = Query(""),
+    site: str = Query(""),
     gender: str = Query(""),
     location: str = Query(""),
     nationality: str = Query(""),
@@ -625,13 +635,13 @@ def contacted_list(
 
     query = _build_profile_query(
         db, q, gender, location, province, nationality, language,
-        "", "", with_phone, with_photo, contacted_only=True, service=service,
+        "", "", with_phone, with_photo, contacted_only=True, service=service, site=site,
     )
     total = query.count()
     profiles = _fetch_page(query, page)
     total_pages = math.ceil(total / PAGE_SIZE) if total else 1
     filters_active = bool(
-        gender or location or province or nationality or language
+        site or gender or location or province or nationality or language
         or with_phone or with_photo or service
     )
 
@@ -645,6 +655,7 @@ def contacted_list(
             "total_pages": total_pages,
             "page_size": PAGE_SIZE,
             "q": q,
+            "site": site,
             "gender": gender,
             "location": location,
             "province": province,
@@ -676,6 +687,7 @@ def visited_list(
     request: Request,
     page: int = Query(1, ge=1),
     q: str = Query(""),
+    site: str = Query(""),
     gender: str = Query(""),
     location: str = Query(""),
     nationality: str = Query(""),
@@ -696,13 +708,13 @@ def visited_list(
     query = _build_profile_query(
         db, q, gender, location, province, nationality, language,
         "", "", with_phone, with_photo, visited_only=True,
-        show_archived=True, service=service,
+        show_archived=True, service=service, site=site,
     )
     total = query.count()
     profiles = _fetch_page(query, page, with_visits=True)
     total_pages = math.ceil(total / PAGE_SIZE) if total else 1
     filters_active = bool(
-        gender or location or province or nationality or language
+        site or gender or location or province or nationality or language
         or with_phone or with_photo or service
     )
 
@@ -716,6 +728,7 @@ def visited_list(
             "total_pages": total_pages,
             "page_size": PAGE_SIZE,
             "q": q,
+            "site": site,
             "gender": gender,
             "location": location,
             "province": province,
@@ -748,6 +761,7 @@ def favourite_list(
     request: Request,
     page: int = Query(1, ge=1),
     q: str = Query(""),
+    site: str = Query(""),
     gender: str = Query(""),
     location: str = Query(""),
     nationality: str = Query(""),
@@ -766,13 +780,13 @@ def favourite_list(
 
     query = _build_profile_query(
         db, q, gender, location, province, nationality, language,
-        "", "", with_phone, with_photo, favourite_only=True, service=service,
+        "", "", with_phone, with_photo, favourite_only=True, service=service, site=site,
     )
     total = query.count()
     profiles = _fetch_page(query, page)
     total_pages = math.ceil(total / PAGE_SIZE) if total else 1
     filters_active = bool(
-        gender or location or province or nationality or language
+        site or gender or location or province or nationality or language
         or with_phone or with_photo or service
     )
 
@@ -786,6 +800,7 @@ def favourite_list(
             "total_pages": total_pages,
             "page_size": PAGE_SIZE,
             "q": q,
+            "site": site,
             "gender": gender,
             "location": location,
             "province": province,
@@ -939,6 +954,7 @@ def profiles_more(
     page: int = Query(1, ge=1),
     pages: int = Query(1, ge=1, le=40),
     q: str = Query(""),
+    site: str = Query(""),
     gender: str = Query(""),
     location: str = Query(""),
     nationality: List[str] = Query([]),
@@ -977,7 +993,7 @@ def profiles_more(
         contacted_only=bool(contacted_only), visited_only=bool(visited_only),
         favourite_only=bool(favourite_only),
         hide_favourites=not bool(show_favourites) and not bool(archived_only) and not bool(contacted_only) and not bool(visited_only) and not bool(favourite_only),
-        service=service,
+        service=service, site=site,
         run_id=run_id, run_filter=run_filter,
         age_min=age_min, age_max=age_max,
         weight_min=weight_min, weight_max=weight_max,
@@ -1059,6 +1075,9 @@ def profile_detail(
             "wa_url": wa_url,
             "wa_lang": wa_lang,
             "related": related,
+            "notes": db.query(ProfileNote).filter_by(profile_id=profile_id)
+                       .order_by(ProfileNote.noted_at.desc(), ProfileNote.created_at.desc()).all(),
+            "chat": db.query(WhatsappChat.message_count, WhatsappChat.last_at).filter_by(profile_id=profile_id).first(),
         },
     )
 
@@ -1079,6 +1098,13 @@ def toggle_archive(
     return JSONResponse({"is_archived": profile.is_archived})
 
 
+def _with_own_data(db: Session, ids: list[str]) -> set[str]:
+    """Profiles the user wrote something about (visit, note, chat): never deleted."""
+    columns = [m.profile_id for m in (Visit, ProfileNote, WhatsappChat)]
+    parts = [db.query(c).filter(c.in_(ids)) for c in columns]
+    return {r[0] for r in parts[0].union(*parts[1:])}
+
+
 @router.post("/profile/{profile_id}/delete")
 def delete_profile(
     profile_id: str,
@@ -1090,10 +1116,9 @@ def delete_profile(
     profile = db.query(Profile).filter(Profile.id == profile_id).first()
     if not profile:
         return JSONResponse({"error": "not found"}, status_code=404)
-    visit_count = db.query(Visit).filter(Visit.profile_id == profile_id).count()
-    if visit_count > 0:
+    if _with_own_data(db, [profile_id]):
         return JSONResponse(
-            {"error": "Profiel heeft bezoeken en kan niet verwijderd worden."},
+            {"error": "Profiel heeft bezoeken, notities of een gesprek en kan niet verwijderd worden."},
             status_code=409,
         )
     db.delete(profile)
@@ -1121,10 +1146,11 @@ def set_contact_status(
             profile.contacted_at = datetime.strptime(date_str, "%Y-%m-%d") if date_str else datetime.utcnow()
         except ValueError:
             profile.contacted_at = datetime.utcnow()
-        profile.contacted_note = body.get("note", "") or ""
+        note = str(body.get("note") or "").strip()
+        if note:
+            db.add(ProfileNote(profile_id=profile_id, noted_at=profile.contacted_at, text=note))
     else:
         profile.contacted_at = None
-        profile.contacted_note = None
     db.commit()
     return JSONResponse({"ok": True})
 
@@ -1228,22 +1254,22 @@ def bulk_delete_profiles(
     db: Session = Depends(get_db),
     user=Depends(require_login),
 ):
-    """Delete archived profiles. Profiles with visits are kept, as in delete_profile()."""
+    """Delete archived profiles. Profiles with visits, notes or a chat are kept, as in delete_profile()."""
     if isinstance(user, RedirectResponse):
         return JSONResponse({"error": "unauthorized"}, status_code=401)
     ids = _bulk_ids(body)
     if not ids:
         return JSONResponse({"deleted": 0, "kept": 0})
     found = {r[0] for r in db.query(Profile.id).filter(Profile.id.in_(ids), Profile.is_archived == True)}
-    visited = {r[0] for r in db.query(Visit.profile_id).filter(Visit.profile_id.in_(ids)).distinct()}
-    doomed = list(found - visited)
+    own = _with_own_data(db, ids)
+    doomed = list(found - own)
     if doomed:
         # One statement per table: db.delete() would cost several roundtrips per profile
         for model in (Photo, Advertisement):
             db.query(model).filter(model.profile_id.in_(doomed)).delete(synchronize_session=False)
         db.query(Profile).filter(Profile.id.in_(doomed)).delete(synchronize_session=False)
         db.commit()
-    return JSONResponse({"deleted": len(doomed), "kept": len(found & visited)})
+    return JSONResponse({"deleted": len(doomed), "kept": len(found & own)})
 
 
 @router.post("/profiles/bulk-restore")

@@ -206,123 +206,7 @@
       </div>
     </div>
 
-    <!-- Mijn notities -->
-    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
-      <h2 class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">Mijn notities</h2>
-
-      <!-- Gecontacteerd -->
-      <div class="mb-4">
-        <div class="flex items-center gap-2 mb-2">
-          <button id="btn-contacted" onclick="toggleStatus('contacted')"
-                  class="text-xs border rounded px-2 py-1 transition
-                         {% if profile.is_contacted %}border-green-700 text-green-400 hover:border-green-500{% else %}border-gray-700 text-gray-500 hover:text-green-400 hover:border-green-700{% endif %}">
-            {% if profile.is_contacted %}✓ Gecontacteerd{% else %}Gecontacteerd{% endif %}
-          </button>
-          {% if profile.is_contacted and profile.contacted_at %}
-          <span class="text-xs text-gray-500">{{ profile.contacted_at | to_local('%d/%m/%Y') }}</span>
-          {% endif %}
-        </div>
-        {% if profile.is_contacted and profile.contacted_note %}
-        <div class="text-xs text-gray-400 bg-gray-800/60 rounded p-2 whitespace-pre-line mb-2">{{ profile.contacted_note }}</div>
-        {% endif %}
-        <div id="form-contacted" class="hidden mt-1 space-y-2">
-          <input type="date" id="date-contacted"
-                 class="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-xs text-white w-full focus:outline-none focus:ring-1 focus:ring-blue-500">
-          <textarea id="note-contacted" rows="3" placeholder="Notitie…"
-                    class="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-xs text-white w-full resize-none focus:outline-none focus:ring-1 focus:ring-blue-500"></textarea>
-          <div class="flex gap-2">
-            <button onclick="saveStatus('contacted')"
-                    class="bg-green-800 hover:bg-green-700 text-white text-xs px-3 py-1 rounded transition">Opslaan</button>
-            <button onclick="hideForm('contacted')"
-                    class="text-gray-500 hover:text-gray-300 text-xs transition">Annuleren</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Bezocht -->
-      <div>
-        <div class="flex items-center gap-2 mb-2">
-          <span class="text-xs font-medium text-gray-400">
-            Bezocht{% if profile.visits %} ({{ profile.visits | length }}){% endif %}
-          </span>
-          <button onclick="showAddVisit()"
-                  class="text-xs border border-gray-700 rounded px-2 py-0.5 text-gray-500
-                         hover:text-purple-400 hover:border-purple-700 transition">
-            + Toevoegen
-          </button>
-        </div>
-
-        <!-- Formulier nieuw bezoek -->
-        <div id="form-add-visit" class="hidden mb-3 bg-gray-800/60 rounded-xl p-3 space-y-2.5">
-          <div>
-            <label class="block text-xs text-gray-500 mb-1">Datum</label>
-            <input type="date" id="visit-date"
-                   class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white w-full focus:outline-none focus:ring-1 focus:ring-purple-600">
-          </div>
-          <div class="grid grid-cols-3 gap-2">
-            <div>
-              <label class="block text-xs text-gray-500 mb-1">Bedrag €</label>
-              <input type="number" id="visit-amount" placeholder="0.00" step="0.01" min="0"
-                     class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white w-full focus:outline-none focus:ring-1 focus:ring-purple-600">
-            </div>
-            <div>
-              <label class="block text-xs text-gray-500 mb-1">Hotel €</label>
-              <input type="number" id="visit-hotel" placeholder="0.00" step="0.01" min="0"
-                     class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white w-full focus:outline-none focus:ring-1 focus:ring-purple-600">
-            </div>
-            <div>
-              <label class="block text-xs text-gray-500 mb-1">Extra €</label>
-              <input type="number" id="visit-extra" placeholder="0.00" step="0.01" min="0"
-                     class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white w-full focus:outline-none focus:ring-1 focus:ring-purple-600">
-            </div>
-          </div>
-          <div>
-            <label class="block text-xs text-gray-500 mb-1">Notitie</label>
-            <textarea id="visit-note" rows="2" placeholder="Optioneel…"
-                      class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white w-full resize-none focus:outline-none focus:ring-1 focus:ring-purple-600"></textarea>
-          </div>
-          <div class="flex gap-2 pt-1">
-            <button onclick="saveVisit()"
-                    class="flex-1 bg-purple-800 hover:bg-purple-700 text-white text-sm py-2 rounded-lg transition font-medium">
-              Opslaan
-            </button>
-            <button onclick="hideAddVisit()"
-                    class="px-4 text-gray-500 hover:text-gray-300 text-sm transition">Annuleren</button>
-          </div>
-        </div>
-
-        <!-- Bestaande visits -->
-        {% set sorted_visits = profile.visits | sort(attribute='visited_at', reverse=True) %}
-        {% if sorted_visits %}
-        <div class="mt-1">
-          {% for visit in sorted_visits %}
-          {% set _total = (visit.amount or 0) + (visit.hotel_cost or 0) + (visit.extra_cost or 0) %}
-          <div class="flex items-start gap-3 text-xs group py-1.5 border-b border-gray-800/40 last:border-0">
-            <span class="text-gray-500 shrink-0 mt-0.5">{{ visit.visited_at | to_local('%d/%m/%Y') }}</span>
-            <div class="flex-1 min-w-0">
-              <span class="font-mono text-purple-400 font-medium">€ {{ "%.2f" | format(_total) }}</span>
-              {% if visit.hotel_cost or visit.extra_cost %}
-              <span class="text-gray-600 ml-1.5">
-                ({{ "%.0f" | format(visit.amount or 0) }}
-                {% if visit.hotel_cost %} + {{ "%.0f" | format(visit.hotel_cost) }} hotel{% endif %}
-                {% if visit.extra_cost %} + {{ "%.0f" | format(visit.extra_cost) }} extra{% endif %})
-              </span>
-              {% endif %}
-              {% if visit.note %}
-              <div class="text-gray-600 mt-0.5 truncate">{{ visit.note }}</div>
-              {% endif %}
-            </div>
-            <button onclick="deleteVisit({{ visit.id }})"
-                    class="shrink-0 text-gray-700 hover:text-red-400 transition hover-reveal p-1 -m-1"
-                    title="Verwijder dit bezoek">✕</button>
-          </div>
-          {% endfor %}
-        </div>
-        {% else %}
-        <p class="text-xs text-gray-600">Nog niet bezocht</p>
-        {% endif %}
-      </div>
-    </div>
+    {% include "_my_notes.html" %}
 
     <!-- Advertenties -->
     {% if profile.advertisements %}
@@ -536,7 +420,7 @@ async function toggleFavDetail() {
 
 function toggleStatus(type) {
   if (_statusState[type]) {
-    if (!confirm('Status wissen?')) return;
+    if (!confirm('Niet meer als gecontacteerd tonen? Je notities blijven bewaard.')) return;
     saveStatus(type, false);
   } else {
     const today = new Date().toISOString().split('T')[0];
@@ -596,6 +480,7 @@ async function deleteVisit(visitId) {
   if (resp.ok) location.reload();
 }
 </script>
+{% include "_my_notes_js.html" %}
 
 <script>
 // Archiveren = "klaar met dit profiel": ga door naar het volgende, anders terug.
@@ -619,7 +504,7 @@ async function toggleArchiveDetail(id) {
     <a href="/profile/{{ rp.id }}"
        class="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden hover:border-blue-500 transition group">
       {% if rp.photos %}
-      <div class="aspect-[3/4] overflow-hidden bg-gray-800">
+      <div class="photo-box aspect-[3/4] overflow-hidden bg-gray-800">
         <img src="{{ rp.photos[0].thumbnail_r2_url }}"
              alt="{{ rp.display_name or rp.username }}"
              class="w-full h-full object-cover group-hover:scale-105 transition duration-300"

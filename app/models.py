@@ -153,6 +153,30 @@ class Visit(Base):
     profile = relationship("Profile", back_populates="visits")
 
 
+class ProfileNote(Base):
+    """The user's own dated notes about a contact."""
+    __tablename__ = "profile_notes"
+
+    id         = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    profile_id = Column(String(36), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
+    noted_at   = Column(DateTime, nullable=False)
+    text       = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class WhatsappChat(Base):
+    """Imported chat export, one per profile (see app/whatsapp_chat.py)."""
+    __tablename__ = "whatsapp_chats"
+
+    profile_id    = Column(String(36), ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    messages      = Column(Text, nullable=False)      # JSON [[iso local time, 1 = mine, text], ...]; can be large
+    message_count = Column(Integer, default=0)
+    first_at      = Column(DateTime)                  # local time, as in the export: no to_local
+    last_at       = Column(DateTime)
+    me            = Column(String(255), nullable=True)   # own name in the export, recognises the next one
+    imported_at   = Column(DateTime, default=datetime.utcnow)
+
+
 class ScraperSettings(Base):
     __tablename__ = "scraper_settings"
 
@@ -173,6 +197,7 @@ class ScraperSettings(Base):
     agency_interval_minutes = Column(Integer, nullable=True)  # bureausites; None = standaard (60)
     whatsapp_template       = Column(Text, nullable=True)     # NL; {naam} = profielnaam; None = standaardtekst
     whatsapp_template_en    = Column(Text, nullable=True)
+    nl_enabled              = Column(Integer, nullable=False, server_default="0")  # also scrape redlights.nl
 
 
 # ── Bureausites (escortlust, escortsensueel, escortbellen, escort-dreamteam) ──
