@@ -43,6 +43,7 @@
         <input name="q" id="inp-q" value="{{ q }}"
                placeholder="Zoeken…"
                class="w-full bg-gray-900 border border-gray-800 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500">
+        <a id="number-link" href="/zoeken" class="hidden mt-2 text-sm text-blue-300 hover:text-blue-200">Zoek dit nummer in alle profielen</a>
       </div>
 
       <!-- Filter card -->
@@ -796,6 +797,17 @@ document.getElementById('filter-form').addEventListener('submit', e => {
 // Instant filter — select + checkbox changes
 document.querySelectorAll('#filter-form select, #filter-form input[type=checkbox]')
   .forEach(el => el.addEventListener('change', () => _fetchProfiles(1, true)));
+
+// A list only shows its own part (no archive, no favourites…): offer the search through everything
+function _numberLink() {
+  const v = document.getElementById('inp-q').value.trim(), a = document.getElementById('number-link');
+  const isNumber = /^[\d\s+()./-]+$/.test(v) && v.replace(/\D/g, '').length >= 6;
+  a.classList.toggle('hidden', !isNumber);
+  a.classList.toggle('block', isNumber);
+  a.href = '/zoeken?nummer=' + encodeURIComponent(v);
+}
+document.getElementById('inp-q').addEventListener('input', _numberLink);
+_numberLink();
 
 // Debounced text search
 document.getElementById('inp-q').addEventListener('input', () => {

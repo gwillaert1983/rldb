@@ -13,6 +13,7 @@ from sqlalchemy import case, cast, exists, func, or_, text, Integer as SAInteger
 
 from app.dependencies import get_db, require_login
 from app.models import Advertisement, Photo, Profile, ScraperSettings, ScrapeRun, Visit
+from app.phone import looks_like_phone, phone_core, phone_matches
 from app.templates_config import templates
 from app.whatsapp import wa_language, wa_link
 
@@ -281,7 +282,9 @@ def _build_profile_query(db, q, gender, location, province, nationality, languag
         query = query.filter(Profile.is_favourite == True)
     if hide_favourites:
         query = query.filter(Profile.is_favourite != True)
-    if q:
+    if looks_like_phone(q):
+        query = query.filter(phone_matches(phone_core(q)))
+    elif q:
         like = f"%{q}%"
         query = query.filter(
             Profile.username.ilike(like)

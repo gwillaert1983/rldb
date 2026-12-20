@@ -26,6 +26,47 @@
 {% block content %}
 <div class="max-w-6xl mx-auto space-y-6">
 
+  <!-- Nummer opzoeken -->
+  <section class="bg-gray-900 border border-gray-800 rounded-xl p-4 md:p-5">
+    <label for="number-q" class="block text-base font-semibold text-white">Nummer opzoeken</label>
+    <p id="number-help" class="text-sm text-gray-400 mt-0.5 mb-3">Plak of typ het nummer zoals je het kreeg. Zoekt in alle profielen, ook in het archief.</p>
+    <div class="relative max-w-md">
+      <input type="text" inputmode="tel" id="number-q" autocomplete="off" enterkeyhint="search" aria-describedby="number-help" placeholder="0470 12 34 56"
+             class="w-full h-12 bg-gray-800 border border-gray-700 rounded-lg pl-3 pr-12 text-base text-white tabular-nums placeholder-gray-500 focus:outline-none focus:border-blue-500">
+      <button type="button" id="number-clear" aria-label="Wissen" class="tap hidden absolute right-1 top-1 w-10 h-10 text-gray-400 hover:text-white">✕</button>
+    </div>
+    <div id="number-results" aria-live="polite" class="mt-3 max-w-2xl empty:hidden"></div>
+  </section>
+  <script>
+  (function () {
+    const q = document.getElementById('number-q'), out = document.getElementById('number-results'), clear = document.getElementById('number-clear');
+    let timer = null, ctl = null;
+    async function find() {
+      clearTimeout(timer);
+      if (ctl) ctl.abort();
+      const text = q.value.trim();
+      clear.classList.toggle('hidden', !text);
+      // In the address, so "back" from a profile shows the result again
+      history.replaceState(history.state, '', text ? '/zoeken?nummer=' + encodeURIComponent(text) : '/zoeken');
+      if (!text) { out.replaceChildren(); return; }
+      const mine = ctl = new AbortController();
+      try {
+        const resp = await fetch('/zoeken/nummer?q=' + encodeURIComponent(text), { signal: mine.signal, cache: 'no-store' });
+        if (!resp.ok) throw new Error();
+        out.innerHTML = await resp.text();
+      } catch (e) {
+        if (mine.signal.aborted) return;
+        out.innerHTML = '<p class="text-sm text-red-400">Zoeken mislukt, probeer opnieuw.</p>';
+      }
+    }
+    q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(find, 300); });
+    q.addEventListener('keydown', e => { if (e.key === 'Enter') { q.blur(); find(); } });
+    clear.addEventListener('click', () => { q.value = ''; find(); q.focus(); });
+    const given = new URLSearchParams(location.search).get('nummer');
+    if (given) { q.value = given; find(); }
+  })();
+  </script>
+
   <div class="flex items-center justify-between">
     <h1 class="text-lg font-semibold text-white">Automatische zoekopdrachten</h1>
     <button id="new-search-toggle"

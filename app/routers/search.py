@@ -5,10 +5,12 @@ from datetime import datetime, timedelta
 import pytz
 from fastapi import APIRouter, Body, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from sqlalchemy import func
 
 from app.dependencies import get_db, require_login
 from app.geo import all_city_options, city_regio_url
-from app.models import Advertisement, Profile, SavedSearch, ScrapeRun
+from app.models import Advertisement, Photo, Profile, SavedSearch, ScrapeRun
+from app.phone import FULL_LENGTH, MIN_DIGITS, phone_core, phone_matches, text_matches
 from app.scraper.search import (
     CATEGORY_PARAMS, FILTER_LABELS, OPTIONS, RADIUS_OPTIONS, SearchError,
     clean_filters, describe_filters, search_ads,
@@ -198,6 +200,36 @@ def _parse_config(body: dict) -> dict:
         "filters": filters,
         "max_pages": max_pages,
     }
+
+
+@router.get("/zoeken/nummer", response_class=HTMLResponse)
+def find_number(request: Request, q: str = "", db=Depends(get_db), user=Depends(require_login)):
+    """Who is this number? Looks through every profile: archived, favourite and offline ones too."""
+    if isinstance(user, RedirectResponse):
+        return HTMLResponse("", status_code=401)
+    limit = 30
+    core = phone_core(q[:60])
+    ctx = {"request": request, "too_short": len(core) < MIN_DIGITS, "in_text": False, "profiles": [], "more": False}
+    if not ctx["too_short"]:
+        def find(condition):
+            return (db.query(Profile).filter(condition)
+                    .order_by(Profile.is_active.desc(), Profile.last_scraped.desc()).limit(limit + 1).all())
+
+        profiles = find(phone_matches(core))
+        if not profiles and len(core) >= FULL_LENGTH:
+            profiles = find(text_matches(core))
+            ctx["in_text"] = True
+        ctx["more"] = len(profiles) > limit
+        profiles = profiles[:limit]
+        covers = {}
+        if profiles:
+            # SQLite: with a single min(), the bare column comes from that same row
+            covers = {r[0]: r[1] for r in db.query(Photo.profile_id, Photo.thumbnail_r2_url, func.min(Photo.position))
+                      .filter(Photo.profile_id.in_([p.id for p in profiles])).group_by(Photo.profile_id)}
+        for p in profiles:
+            p.cover_url = covers.get(p.id)
+        ctx["profiles"] = profiles
+    return templates.TemplateResponse("_number_results.html", ctx)
 
 
 @router.post("/zoeken/opslaan")

@@ -1,0 +1,32 @@
+{% if too_short %}
+<p class="text-sm text-gray-400">Geef minstens 4 cijfers in.</p>
+{% elif not profiles %}
+<p class="text-sm text-gray-300">Geen profiel gevonden met dit nummer.</p>
+<p class="text-sm text-gray-400 mt-1">Ook niet in het archief of in de beschrijvingen. Verwijderde profielen kan ik niet meer terugvinden.</p>
+{% else %}
+{% if in_text %}<p class="text-sm text-amber-300 mb-2">Niet als eigen nummer gevonden, wel vermeld in een beschrijving:</p>{% endif %}
+<ul class="divide-y divide-gray-800">
+  {% for p in profiles %}
+  {% set ex = p.extra_data | from_json %}
+  <li>
+    <a href="/profile/{{ p.id }}" class="tap flex items-center gap-3 py-2.5 rounded-lg hover:bg-gray-800/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500">
+      {% if p.cover_url %}<img src="{{ p.cover_url }}" alt="" loading="lazy" class="w-12 h-16 object-cover rounded-lg shrink-0 bg-gray-800">
+      {% else %}<span class="w-12 h-16 rounded-lg bg-gray-800 shrink-0"></span>{% endif %}
+      <span class="flex-1 min-w-0">
+        <span class="block text-base text-white font-medium truncate">{{ p.display_name or p.username or '—' }}</span>
+        <span class="block text-sm text-gray-300 tabular-nums">{{ p.phone or 'Geen nummer' }}</span>
+        <span class="block text-sm text-gray-400 truncate">{{ [ex.get('age'), ex.get('nationality'), p.location] | select | join(', ') }}</span>
+        <span class="flex flex-wrap gap-x-3 text-sm">
+          {% if p.is_favourite %}<span class="text-yellow-400">Favoriet</span>{% endif %}
+          {% if p.is_contacted %}<span class="text-green-400">Gecontacteerd{% if p.contacted_at %} op {{ p.contacted_at | to_local('%d/%m/%Y') }}{% endif %}</span>{% endif %}
+          {% if p.is_visited %}<span class="text-purple-300">Bezocht</span>{% endif %}
+          {% if p.is_archived %}<span class="text-orange-400">In archief</span>{% endif %}
+          {% if not p.is_active %}<span class="text-gray-400">Niet meer online</span>{% endif %}
+        </span>
+      </span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% if more %}<p class="text-sm text-gray-400 mt-2">Er zijn er meer. Geef meer cijfers in.</p>{% endif %}
+{% endif %}
