@@ -1,0 +1,136 @@
+{% extends "settings/_layout.html" %}
+{% block section %}
+<p class="text-sm text-gray-300 mb-5 max-w-prose">Een profiel wordt opgeslagen als het aan minstens één groep voldoet. Binnen een groep moet alles kloppen; van elke lijst volstaat één keuze. Wat je leeg laat, telt niet mee.</p>
+<form method="post" action="/settings/filters" id="settings-form">
+  <input type="hidden" name="filter_groups" id="groups-json">
+  <div id="groups"></div>
+  <button type="button" id="add-group" class="tap mt-4 w-full h-12 md:h-10 rounded-lg border border-dashed border-gray-600 text-gray-200 md:text-sm hover:border-gray-400 transition">Groep toevoegen</button>
+  {% include "settings/_save_bar.html" %}
+</form>
+<script>
+(function () {
+  const groups = {{ filter_groups | tojson }};
+  const OPTIONS = {{ options | tojson }};
+  const GENDERS = ['Vrouw', 'Man', 'Transseksueel'];
+  const NUMBERS = [['age_min', 'Leeftijd vanaf', 'jaar'], ['age_max', 'Leeftijd tot en met', 'jaar'], ['weight_max', 'Gewicht tot en met', 'kg'], ['height_max', 'Lengte tot en met', 'cm']];
+  const LISTS = [['nationalities', 'Nationaliteit'], ['languages', 'Taal'], ['services', 'Mogelijkheden']];
+  const root = document.getElementById('groups');
+
+  // Values come from scraped profiles, so always textContent, never innerHTML
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+  const store = () => { document.getElementById('groups-json').value = JSON.stringify(groups); };
+  const changed = () => { store(); markDirty(); };
+
+  function chip(g, field, value, after) {
+    const b = el('button', 'set-chip tap', value);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', g[field].includes(value));
+    b.onclick = () => {
+      const on = g[field].includes(value);
+      g[field] = on ? g[field].filter(v => v !== value) : [...g[field], value];
+      b.setAttribute('aria-pressed', !on);
+      changed(); after();
+    };
+    return b;
+  }
+
+  function listField(g, field, label, after) {
+    const d = el('details', 'border-t border-gray-800');
+    const sum = el('summary', 'tap flex items-center gap-4 min-h-[3rem] py-2 cursor-pointer list-none');
+    const chosen = el('span', 'flex-1 min-w-0 text-right text-sm truncate');
+    const arrow = el('span', 'text-gray-500 text-xs', '▾');
+    arrow.setAttribute('aria-hidden', 'true');
+    sum.append(el('span', 'text-sm text-gray-200', label), chosen, arrow);
+    const show = () => {
+      chosen.textContent = g[field].join(', ') || 'Alle';
+      chosen.classList.toggle('text-blue-300', g[field].length > 0);
+      chosen.classList.toggle('text-gray-500', !g[field].length);
+    };
+    show();
+    d.append(sum);
+    d.addEventListener('toggle', () => {           // fill on first open: these lists are long
+      if (!d.open || d.children.length > 1) return;
+      const body = el('div', 'pb-4');
+      const chips = el('div', 'flex flex-wrap gap-2 max-h-72 overflow-y-auto p-0.5');
+      const all = [...g[field], ...OPTIONS[field].filter(v => !g[field].includes(v))];   // chosen ones first
+      all.forEach(v => chips.append(chip(g, field, v, () => { show(); after(); })));
+      const none = el('p', 'text-sm text-gray-400 hidden', 'Niets gevonden.');
+      if (all.length > 12) {
+        const q = el('input', 'set-input mb-3');
+        q.type = 'search'; q.placeholder = label + ' zoeken'; q.setAttribute('aria-label', label + ' zoeken');
+        q.addEventListener('input', e => {
+          e.stopPropagation();                     // searching is not a change
+          let hits = 0;
+          [...chips.children].forEach(c => { const ok = c.textContent.toLowerCase().includes(q.value.trim().toLowerCase()); c.hidden = !ok; hits += ok; });
+          none.classList.toggle('hidden', hits > 0);
+        });
+        q.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+        body.append(q);
+      }
+      body.append(chips, none);
+      d.append(body);
+    });
+    return d;
+  }
+
+  function card(g, i) {
+    const c = el('div', 'bg-gray-900 rounded-xl px-4 pt-3 pb-1');
+    const head = el('div', 'flex items-center justify-between mb-2');
+    const del = el('button', 'tap h-10 px-2 -mr-2 text-sm text-gray-400 hover:text-red-400 transition', 'Verwijderen');
+    del.type = 'button';
+    del.setAttribute('aria-label', 'Groep ' + (i + 1) + ' verwijderen');
+    del.onclick = () => { if (confirm('Groep ' + (i + 1) + ' verwijderen?')) { groups.splice(i, 1); changed(); render(); } };
+    head.append(el('h3', 'text-base font-medium text-white', 'Groep ' + (i + 1)), del);
+
+    const warn = el('p', 'text-sm text-amber-300 mb-3', 'Deze groep is leeg en laat dus elk profiel door.');
+    const check = () => {
+      const empty = NUMBERS.every(([k]) => !g[k]) && !g.genders.length && LISTS.every(([k]) => !g[k].length);
+      warn.classList.toggle('hidden', !empty);
+    };
+
+    const nums = el('div', 'grid grid-cols-2 gap-3 mb-4');
+    NUMBERS.forEach(([k, label, unit]) => {
+      const l = el('label', 'block');
+      const wrap = el('span', 'relative block');
+      const inp = el('input', 'set-input');
+      inp.type = 'number'; inp.inputMode = 'numeric'; inp.min = 1; inp.value = g[k] || ''; inp.placeholder = 'Alle';
+      inp.addEventListener('input', () => { g[k] = parseInt(inp.value, 10) || null; changed(); check(); });
+      wrap.append(inp, el('span', 'absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-400 pointer-events-none', unit));
+      l.append(el('span', 'block text-sm text-gray-400 mb-1', label), wrap);
+      nums.append(l);
+    });
+
+    const gender = el('div', 'mb-4');
+    const row = el('div', 'flex flex-wrap gap-2');
+    row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Geslacht');
+    GENDERS.forEach(v => row.append(chip(g, 'genders', v, check)));
+    gender.append(el('p', 'text-sm text-gray-400 mb-1', 'Geslacht'), row);
+
+    c.append(head, warn, nums, gender, ...LISTS.map(([k, label]) => listField(g, k, label, check)));
+    check();
+    return c;
+  }
+
+  function render() {
+    root.replaceChildren();
+    if (!groups.length) root.append(el('p', 'text-sm text-gray-400', 'Nog geen groepen. Elk gevonden profiel wordt opgeslagen.'));
+    groups.forEach((g, i) => {
+      if (i) root.append(el('p', 'text-center text-sm text-gray-400 py-2', 'of'));
+      root.append(card(g, i));
+    });
+  }
+
+  document.getElementById('add-group').onclick = () => {
+    groups.push({ age_min: null, age_max: null, weight_max: null, height_max: null, genders: [], nationalities: [], languages: [], services: [] });
+    changed(); render();
+    root.lastElementChild.scrollIntoView({ block: 'start' });
+  };
+  render(); store();   // store last: if rendering fails the field stays empty and saving changes nothing
+})();
+</script>
+{% endblock %}

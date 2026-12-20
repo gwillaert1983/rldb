@@ -14,7 +14,7 @@ from sqlalchemy import case, cast, exists, func, or_, text, Integer as SAInteger
 from app.dependencies import get_db, require_login
 from app.models import Advertisement, Photo, Profile, ScraperSettings, ScrapeRun, Visit
 from app.templates_config import templates
-from app.whatsapp import wa_link
+from app.whatsapp import wa_language, wa_link
 
 # Comprehensive Belgian municipality → province mapping
 # Values match Dutch spellings used on redlights.be
@@ -1019,10 +1019,11 @@ def profile_detail(
 
     whatsapp = raw_extra.pop("whatsapp", "")
     raw_extra.pop("ad_url", "")
-    wa_url = ""
+    wa_url, wa_lang = "", wa_language(raw_extra)
     if whatsapp or profile.phone:
-        wa_template = db.query(ScraperSettings.whatsapp_template).filter_by(id="settings").scalar()
-        wa_url = wa_link(whatsapp or profile.phone, wa_template, profile.display_name)
+        column = ScraperSettings.whatsapp_template if wa_lang == "nl" else ScraperSettings.whatsapp_template_en
+        wa_template = db.query(column).filter(ScraperSettings.id == "settings").scalar()
+        wa_url = wa_link(whatsapp or profile.phone, wa_template, profile.display_name, wa_lang)
 
     extra = {EXTRA_LABELS[k]: v for k, v in raw_extra.items() if k in EXTRA_LABELS and v}
 
@@ -1048,6 +1049,7 @@ def profile_detail(
             "services": services,
             "whatsapp": whatsapp,
             "wa_url": wa_url,
+            "wa_lang": wa_lang,
             "related": related,
         },
     )

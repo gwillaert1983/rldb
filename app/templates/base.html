@@ -98,7 +98,7 @@
   'gecontacteerd': path == '/gecontacteerd',
   'bezocht': path == '/bezocht',
   'status': path == '/status',
-  'instellingen': path == '/settings',
+  'instellingen': path.startswith('/settings'),
 } %}
 {% set groups = [
   [('profielen', '/', 'Profielen', 'grid'), ('favorieten', '/favorieten', 'Favorieten', 'star'),
@@ -117,6 +117,7 @@
 {% if path.startswith('/profile/') %}{% set back_to = '/' %}{% set app_title = 'Profiel' %}
 {% elif path == '/bureaus/activiteit' %}{% set back_to = None %}{% set app_title = 'Bureaus' %}
 {% elif path.startswith('/bureaus/') %}{% set back_to = '/bureaus' %}{% set app_title = 'Bureauprofiel' %}
+{% elif path.startswith('/settings/') %}{% set back_to = '/settings' %}{% set app_title = settings_title or 'Instellingen' %}
 {% else %}{% set back_to = None %}{% set app_title = titles.get(path, 'RLDB') %}{% endif %}
 
   <!-- ═════════════ DESKTOP: top bar ═════════════ -->
@@ -175,7 +176,7 @@
   <header class="dev-phone shrink-0 items-center gap-1 bg-gray-900/95 border-b border-gray-800 px-2"
           style="padding-top: env(safe-area-inset-top); min-height: calc(3rem + env(safe-area-inset-top));">
     {% if back_to %}
-    <a href="{{ back_to }}" data-back class="tap w-10 h-10 -ml-0.5 flex items-center justify-center rounded-full text-gray-300 active:bg-gray-800" aria-label="Terug">{{ ic('back', 'w-6 h-6') }}</a>
+    <a href="{{ back_to }}" {% if not is.instellingen %}data-back{% endif %} class="tap w-10 h-10 -ml-0.5 flex items-center justify-center rounded-full text-gray-300 active:bg-gray-800" aria-label="Terug">{{ ic('back', 'w-6 h-6') }}</a>
     {% else %}
     <span class="w-10 h-10 flex items-center justify-center text-[11px] font-bold tracking-tight text-gray-500">RLDB</span>
     {% endif %}

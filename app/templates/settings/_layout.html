@@ -1,0 +1,46 @@
+{# Settings shell: section menu (full page on phones, left column from 768px) + one section. #}
+{% extends "base.html" %}
+{% block title %}{{ 'Instellingen' if is_index else settings_title }} — RLDB{% endblock %}
+{% block head %}
+<style>
+  .set-input { width: 100%; background: #1f2937; border: 1px solid #374151; border-radius: .5rem; padding: .625rem .75rem; color: #fff; font-size: 16px; line-height: 1.5; } /* 16px: iOS zooms in on anything smaller */
+  .set-input::placeholder { color: #6b7280; }
+  .set-input:focus { outline: 2px solid #3b82f6; outline-offset: -1px; }
+  #app-main :is(a, button, summary):focus-visible, .set-check:focus-within { outline: 2px solid #60a5fa; outline-offset: 2px; }
+  .set-chip { min-height: 2.5rem; padding: 0 .875rem; border-radius: 999px; border: 1px solid #374151; color: #d1d5db; font-size: .875rem; }
+  .set-chip[aria-pressed="true"] { background: #2563eb; border-color: #3b82f6; color: #fff; }
+  @media (min-width: 768px) {
+    .set-input { font-size: .875rem; padding: .5rem .75rem; }
+    .set-chip { min-height: 2rem; padding: 0 .75rem; font-size: .8125rem; }
+  }
+</style>
+{% endblock %}
+{% block content %}
+<div class="md:flex md:gap-8 max-w-5xl">
+
+  <nav aria-label="Instellingen" class="{{ '' if is_index else 'hidden' }} md:block md:w-60 md:shrink-0">
+    <h1 class="hidden md:block text-xl font-bold text-white mb-4">Instellingen</h1>
+    <ul class="rounded-xl overflow-hidden bg-gray-900 divide-y divide-gray-800 md:bg-transparent md:divide-y-0 md:space-y-1 md:overflow-visible">
+      {% for m in menu %}
+      <li>
+        <a href="/settings/{{ m.key }}" {% if m.key == active and not is_index %}aria-current="true"{% endif %}
+           class="tap flex items-center gap-3 px-4 py-3.5 md:px-3 md:py-2.5 md:rounded-lg transition active:bg-gray-800
+                  {{ 'md:bg-gray-800' if m.key == active else 'md:hover:bg-gray-900' }}">
+          <span class="flex-1 min-w-0">
+            <span class="block text-base md:text-sm {{ 'text-gray-100 md:text-white md:font-medium' if m.key == active else 'text-gray-100 md:text-gray-300' }}">{{ m.label }}</span>
+            <span class="block text-sm md:text-xs text-gray-400 mt-0.5">{{ m.summary }}</span>
+          </span>
+          <svg class="w-4 h-4 text-gray-600 shrink-0 md:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+  </nav>
+
+  <section class="{{ 'hidden' if is_index else '' }} md:block flex-1 min-w-0 max-w-2xl" aria-label="{{ settings_title }}">
+    <h2 class="hidden md:block text-lg font-semibold text-white mb-4">{{ settings_title }}</h2>
+    {% if saved %}<p role="status" class="mb-4 px-4 py-3 rounded-lg bg-green-900/40 text-green-300 text-sm">Opgeslagen.</p>{% endif %}
+    {% block section %}{% endblock %}
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,43 @@
+{% extends "settings/_layout.html" %}
+{% block section %}
+<p class="text-sm text-gray-300 mb-6 max-w-prose">Deze tekst staat klaar als je op een profiel op WhatsApp tikt. Je kunt hem daar nog aanpassen voor je verstuurt.</p>
+<form method="post" action="/settings/whatsapp" id="settings-form">
+  <div class="space-y-8">
+    {% for lang, label, rule, value in [
+      ('nl', 'Nederlands', 'Voor profielen die Nederlands spreken, of uit België of Nederland komen.', s.whatsapp_template if s else none),
+      ('en', 'Engels', 'Voor alle andere profielen.', s.whatsapp_template_en if s else none)] %}
+    <div data-message>
+      <label for="template_{{ lang }}" class="block text-base font-medium text-white">{{ label }}</label>
+      <p id="rule_{{ lang }}" class="text-sm text-gray-400 mb-2">{{ rule }}</p>
+      <textarea id="template_{{ lang }}" name="template_{{ lang }}" rows="4" maxlength="{{ wa_max }}" aria-describedby="rule_{{ lang }}" lang="{{ lang }}"
+                data-default="{{ wa_defaults[lang] }}" class="set-input resize-y">{{ value or wa_defaults[lang] }}</textarea>
+      <div class="flex flex-wrap gap-2 mt-2">
+        <button type="button" data-insert class="set-chip tap">Naam invoegen</button>
+        <button type="button" data-reset class="set-chip tap" hidden>Standaardtekst terugzetten</button>
+      </div>
+      <div class="mt-3 rounded-xl p-3 flex justify-end" style="background: #0b141a">
+        <p data-preview aria-label="Voorbeeld" lang="{{ lang }}" class="max-w-[85%] px-3 py-2 rounded-lg rounded-tr-none text-[15px] leading-snug whitespace-pre-wrap break-words" style="background: #005c4b; color: #e9edef"></p>
+      </div>
+    </div>
+    {% endfor %}
+    <p class="text-sm text-gray-400"><code class="text-gray-200">{naam}</code> wordt de naam van het profiel. In het voorbeeld is dat Sofie.</p>
+  </div>
+  {% include "settings/_save_bar.html" %}
+</form>
+<script>
+document.querySelectorAll('[data-message]').forEach(box => {
+  const ta = box.querySelector('textarea'), reset = box.querySelector('[data-reset]');
+  const render = () => {
+    box.querySelector('[data-preview]').textContent = (ta.value.trim() || ta.dataset.default).replaceAll('{naam}', 'Sofie');
+    reset.hidden = ta.value.trim() === ta.dataset.default;
+  };
+  ta.addEventListener('input', render);
+  box.querySelector('[data-insert]').addEventListener('click', () => {
+    ta.setRangeText('{naam}', ta.selectionStart, ta.selectionEnd, 'end');
+    ta.focus(); markDirty(); render();
+  });
+  reset.addEventListener('click', () => { ta.value = ta.dataset.default; markDirty(); render(); });
+  render();
+});
+</script>
+{% endblock %}

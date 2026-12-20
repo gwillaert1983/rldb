@@ -171,7 +171,8 @@ class ScraperSettings(Base):
     window_18_24            = Column(Integer, nullable=False, server_default="1")
     filter_groups           = Column(Text, nullable=True)  # JSON array van filtergroepen
     agency_interval_minutes = Column(Integer, nullable=True)  # bureausites; None = standaard (60)
-    whatsapp_template       = Column(Text, nullable=True)     # {naam} = profielnaam; None = standaardtekst
+    whatsapp_template       = Column(Text, nullable=True)     # NL; {naam} = profielnaam; None = standaardtekst
+    whatsapp_template_en    = Column(Text, nullable=True)
 
 
 # ── Bureausites (escortlust, escortsensueel, escortbellen, escort-dreamteam) ──

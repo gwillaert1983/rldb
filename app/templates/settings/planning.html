@@ -1,0 +1,65 @@
+{% extends "settings/_layout.html" %}
+{% macro interval(name, label, value, default, minimum, presets, help) %}
+<div class="scroll-mt-4">
+  <label for="{{ name }}" class="block text-sm text-gray-200 mb-2">{{ label }}</label>
+  <div class="flex flex-wrap items-center gap-2">
+    <div class="relative w-32">
+      <input type="number" inputmode="numeric" id="{{ name }}" name="{{ name }}" min="{{ minimum }}" value="{{ value or '' }}" placeholder="{{ default }}" class="set-input" style="padding-right: 3rem">
+      <span class="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-400 pointer-events-none">min</span>
+    </div>
+    {% for p in presets %}<button type="button" class="set-chip tap" data-fill="{{ name }}" data-value="{{ p }}" aria-pressed="false">{{ p }}</button>{% endfor %}
+  </div>
+  <p class="text-sm md:text-xs text-gray-400 mt-2">{{ help }}</p>
+</div>
+{% endmacro %}
+{% block section %}
+<form method="post" action="/settings/planning" id="settings-form">
+  <div class="space-y-7">
+    {{ interval('scrape_interval', 'Redlights controleren elke', s.scrape_interval_minutes if s else none, env_interval, 5, [10, 15, 30, 60],
+                'Minimum 5 minuten. Leeg is standaard ' ~ env_interval ~ ' minuten.') }}
+    {{ interval('agency_interval', 'Bureausites controleren elke', s.agency_interval_minutes if s else none, agency_default, 15, [15, 30, 60, 120],
+                'Minimum 15 minuten. Leeg is standaard ' ~ agency_default ~ ' minuten. Een controle van de 4 sites duurt ongeveer een minuut.') }}
+
+    <fieldset>
+      <legend class="text-sm text-gray-200 mb-2">Uren waarop Redlights automatisch gecontroleerd wordt</legend>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {% for name, label, val in [('window_0_6', '0–6 u', s.window_0_6 if s else none), ('window_6_12', '6–12 u', s.window_6_12 if s else none),
+                                    ('window_12_18', '12–18 u', s.window_12_18 if s else none), ('window_18_24', '18–24 u', s.window_18_24 if s else none)] %}
+        <label class="set-check tap flex items-center gap-3 h-12 px-3 rounded-lg bg-gray-800 cursor-pointer">
+          <input type="checkbox" name="{{ name }}" value="1" {% if val is none or val %}checked{% endif %} class="w-5 h-5 accent-blue-500">
+          <span class="text-base md:text-sm text-gray-100">{{ label }}</span>
+        </label>
+        {% endfor %}
+      </div>
+      <p class="text-sm md:text-xs text-gray-400 mt-2">Zelf starten kan altijd.</p>
+    </fieldset>
+  </div>
+  {% include "settings/_save_bar.html" %}
+</form>
+
+{% if scrape_stats %}
+<div class="mt-8 pt-6 border-t border-gray-800">
+  <h3 class="text-sm text-gray-200 mb-3">Laatste {{ scrape_stats.sample }} controles</h3>
+  <dl class="grid grid-cols-2 gap-x-8 gap-y-2 text-sm max-w-md">
+    {% for label, value in [('Gemiddelde duur', scrape_stats.avg_dur ~ ' min'), ('Gemiddeld gevonden', scrape_stats.avg_found),
+                            ('Overgeslagen', scrape_stats.skip_rate ~ '%'), ('Nieuw', scrape_stats.new_rate ~ '%')] %}
+    <dt class="text-gray-400">{{ label }}</dt><dd class="text-gray-100 tabular-nums text-right">{{ value }}</dd>
+    {% endfor %}
+  </dl>
+  {% for tip in scrape_stats.tips %}
+  <p class="mt-3 text-sm {{ 'text-amber-300' if tip.type == 'warning' else 'text-green-400' if tip.type == 'ok' else 'text-blue-300' }}">{{ tip.text }}</p>
+  {% endfor %}
+</div>
+{% endif %}
+<script>
+(function () {
+  const chips = document.querySelectorAll('[data-fill]');
+  const sync = () => chips.forEach(c => c.setAttribute('aria-pressed', document.getElementById(c.dataset.fill).value === c.dataset.value));
+  chips.forEach(c => c.addEventListener('click', () => {
+    document.getElementById(c.dataset.fill).value = c.dataset.value; markDirty(); sync();
+  }));
+  document.getElementById('settings-form').addEventListener('input', sync);
+  sync();
+})();
+</script>
+{% endblock %}

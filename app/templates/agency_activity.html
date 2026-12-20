@@ -21,7 +21,7 @@
 <!-- Kop: planning + periode -->
 <div class="flex flex-wrap items-center gap-x-4 gap-y-3 mb-4">
   <p class="text-sm text-gray-400">
-    Controle elke <a href="/settings#agency_interval" class="text-gray-200 underline decoration-gray-700 hover:decoration-gray-400">{{ interval }} min</a>
+    Controle elke <a href="/settings/planning#agency_interval" class="text-gray-200 underline decoration-gray-700 hover:decoration-gray-400">{{ interval }} min</a>
     {% if is_running %}<span class="text-green-300"> · nu bezig</span>
     {% elif next_run %}<span class="text-gray-500"> · volgende om {{ next_run }}</span>{% endif %}
     {% if last_run %}<span class="text-gray-500"> · laatst {{ last_run.started_at | to_local('%d/%m %H:%M') }}</span>{% endif %}

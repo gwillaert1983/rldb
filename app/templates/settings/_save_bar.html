@@ -1,0 +1,22 @@
+{# Sticky save bar; include as last child of <form id="settings-form">. #}
+<div class="sticky -bottom-3 md:-bottom-5 z-10 -mx-3 -mb-3 mt-6 px-3 py-3 md:mx-0 md:mb-0 md:px-0 md:pb-5 bg-gray-950 flex items-center gap-4">
+  <button type="submit" class="flex-1 md:flex-none h-12 md:h-10 px-6 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium md:text-sm transition">Opslaan</button>
+  <span id="dirty-note" role="status" class="text-sm text-amber-300 hidden">Nog niet opgeslagen</span>
+</div>
+<script>
+(function () {
+  const form = document.getElementById('settings-form');
+  let dirty = false;
+  window.markDirty = () => { dirty = true; document.getElementById('dirty-note').classList.remove('hidden'); };
+  form.addEventListener('input', window.markDirty);
+  form.addEventListener('submit', () => { dirty = false; });
+  // Own links get a question as well: iOS ignores beforeunload
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a[href]');
+    if (!dirty || !a || a.target === '_blank') return;
+    if (confirm('Je wijzigingen zijn nog niet opgeslagen. Toch weggaan?')) dirty = false;
+    else { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
+})();
+</script>

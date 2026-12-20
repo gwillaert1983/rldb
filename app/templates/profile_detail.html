@@ -198,7 +198,7 @@
           <span class="text-gray-500 w-5 text-center">💬</span>
           <a href="{{ wa_url }}" target="_blank" rel="noopener noreferrer" id="btn-whatsapp"
              class="bg-green-700 hover:bg-green-600 text-white font-medium rounded-lg px-4 py-2 transition">WhatsApp</a>
-          {% if not whatsapp %}<span class="text-xs text-gray-500">niet bevestigd op de site</span>{% endif %}
+          <span class="text-xs text-gray-400 leading-snug">{{ 'Nederlands' if wa_lang == 'nl' else 'Engels' }} bericht{% if not whatsapp %}<br><span class="text-gray-500">niet bevestigd op de site</span>{% endif %}</span>
         </div>
         {% endif %}
         {% if profile.location %}

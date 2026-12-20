@@ -1,6 +1,6 @@
 import json as _json
+import logging
 import math
-from typing import List
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -9,10 +9,12 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.dependencies import get_db, require_login
 from app.models import AgencyEvent, AgencyPhoto, AgencyProfile, Photo, Profile, ScrapeRun, ScrapeStatus, ScraperSettings
+from app.routers.dashboard import _dropdown_values
 from app.storage import wipe_bucket
 from app.templates_config import templates
-from app.whatsapp import DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH
+from app.whatsapp import DEFAULT_TEMPLATES, MAX_TEMPLATE_LENGTH
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -73,9 +75,71 @@ def _compute_scrape_stats(db: Session, current_interval: int) -> dict | None:
     }
 
 
+SECTIONS = {
+    "planning": "Planning",
+    "filters":  "Profielfilters",
+    "whatsapp": "WhatsApp-berichten",
+    "beheer":   "Gegevens beheren",
+}
+GROUP_NUMBERS = ("age_min", "age_max", "weight_max", "height_max")
+GROUP_LISTS = ("genders", "nationalities", "languages", "services")
+
+
+def _agency_default() -> int:
+    from app.scheduler import AGENCY_INTERVAL_MINUTES
+    return AGENCY_INTERVAL_MINUTES
+
+
+def _load_groups(raw: str | None) -> list[dict]:
+    """Filter groups from JSON, reduced to the criteria the scraper really checks."""
+    try:
+        groups = _json.loads(raw or "[]")
+    except ValueError:
+        return []
+    out = []
+    for g in groups if isinstance(groups, list) else []:
+        if not isinstance(g, dict):
+            continue
+        clean = {k: _opt_int(str(g.get(k) or "")) for k in GROUP_NUMBERS}
+        if clean["age_min"] and clean["age_max"] and clean["age_min"] > clean["age_max"]:
+            clean["age_min"], clean["age_max"] = clean["age_max"], clean["age_min"]
+        for k in GROUP_LISTS:
+            values = g.get(k)
+            clean[k] = [str(v) for v in values] if isinstance(values, list) else []
+        out.append(clean)
+    return out
+
+
+def _get_settings(db: Session) -> ScraperSettings:
+    """The settings row, created when missing."""
+    s = db.query(ScraperSettings).filter_by(id="settings").first()
+    if not s:
+        s = ScraperSettings(id="settings")
+        db.add(s)
+    return s
+
+
+def _menu(s: ScraperSettings | None) -> list[dict]:
+    """Section list with the current value of each section."""
+    interval = (s and s.scrape_interval_minutes) or settings.SCRAPE_INTERVAL_MINUTES
+    agency = (s and s.agency_interval_minutes) or _agency_default()
+    n = len(_load_groups(s.filter_groups if s else None))
+    own = [label for label, value in (
+        ("Nederlands", s and s.whatsapp_template), ("Engels", s and s.whatsapp_template_en)) if value]
+    summary = {
+        "planning": f"Elke {interval} min, bureaus elke {agency} min",
+        "filters": f"{n} {'groep' if n == 1 else 'groepen'}" if n else "Geen, alles wordt opgeslagen",
+        "whatsapp": f"Eigen tekst: {' en '.join(own)}" if own else "Standaardtekst, Nederlands en Engels",
+        "beheer": "Alles wissen",
+    }
+    return [{"key": k, "label": label, "summary": summary[k]} for k, label in SECTIONS.items()]
+
+
 @router.get("/settings", response_class=HTMLResponse)
+@router.get("/settings/{section}", response_class=HTMLResponse)
 def settings_page(
     request: Request,
+    section: str = "",
     db: Session = Depends(get_db),
     user=Depends(require_login),
     saved: int = 0,
@@ -83,142 +147,129 @@ def settings_page(
 ):
     if isinstance(user, RedirectResponse):
         return user
+    if section and section not in SECTIONS:
+        return RedirectResponse("/settings", status_code=303)
 
     s = db.query(ScraperSettings).filter_by(id="settings").first()
-    current_interval = (s.scrape_interval_minutes if s and s.scrape_interval_minutes
-                        else settings.SCRAPE_INTERVAL_MINUTES)
-    scrape_stats = _compute_scrape_stats(db, current_interval)
+    # /settings itself: phones see only the menu, wider screens also the first section.
+    active = section or "planning"
+    ctx = {
+        "request": request,
+        "s": s,
+        "menu": _menu(s),
+        "active": active,
+        "is_index": not section,
+        "settings_title": SECTIONS[active],
+        "saved": saved,
+        "wiped": wiped,
+    }
+    if active == "planning":
+        interval = (s and s.scrape_interval_minutes) or settings.SCRAPE_INTERVAL_MINUTES
+        ctx.update(
+            env_interval=settings.SCRAPE_INTERVAL_MINUTES,
+            agency_default=_agency_default(),
+            scrape_stats=_compute_scrape_stats(db, interval),
+        )
+    elif active == "filters":
+        groups = _load_groups(s.filter_groups if s else None)
+        known = _dropdown_values(db)
 
-    # Distinct nationaliteiten, talen en services voor de filtergroepen-UI
-    _nats, _svcs, _langs = set(), set(), set()
-    for (ed,) in db.query(Profile.extra_data).filter(Profile.extra_data.isnot(None)).limit(3000).all():
-        try:
-            d = _json.loads(ed)
-            if d.get("nationality"): _nats.add(d["nationality"])
-            svcs = d.get("services", {})
-            if isinstance(svcs, dict):
-                for items in svcs.values():
-                    if isinstance(items, list):
-                        _svcs.update(i.strip() for i in items if i.strip())
-            langs = d.get("languages", "")
-            if isinstance(langs, list):
-                _langs.update(l.strip() for l in langs if l.strip())
-            elif isinstance(langs, str) and langs.strip():
-                _langs.update(l.strip() for l in langs.split(",") if l.strip())
-        except Exception:
-            pass
+        def options(field: str) -> list[str]:   # keep chosen values visible, also when no profile has them
+            return sorted({*known[f"distinct_{field}"], *(v for g in groups for v in g[field])})
 
-    return templates.TemplateResponse(
-        "settings.html",
-        {
-            "request": request,
-            "s": s,
-            "saved": saved,
-            "wiped": wiped,
-            "env_interval": settings.SCRAPE_INTERVAL_MINUTES,
-            "agency_default": __import__("app.scheduler", fromlist=["x"]).AGENCY_INTERVAL_MINUTES,
-            "whatsapp_default": DEFAULT_TEMPLATE,
-            "whatsapp_max": MAX_TEMPLATE_LENGTH,
-            "scrape_stats": scrape_stats,
-            "filter_groups_json": (s.filter_groups or "[]") if s else "[]",
-            "distinct_nationalities": sorted(_nats),
-            "distinct_services": sorted(_svcs),
-            "distinct_languages": sorted(_langs),
-        },
-    )
+        ctx.update(
+            filter_groups=groups,   # not "groups": base.html uses that name for the navigation
+            options={f: options(f) for f in ("nationalities", "languages", "services")},
+        )
+    elif active == "whatsapp":
+        ctx.update(wa_defaults=DEFAULT_TEMPLATES, wa_max=MAX_TEMPLATE_LENGTH)
+    return templates.TemplateResponse(f"settings/{active}.html", ctx)
 
 
-@router.post("/settings", response_class=HTMLResponse)
-def settings_save(
-    request: Request,
+@router.post("/settings/planning")
+def save_planning(
     db: Session = Depends(get_db),
     user=Depends(require_login),
-    min_age: str = Form(""),
-    max_age: str = Form(""),
-    min_weight: str = Form(""),
-    max_weight: str = Form(""),
-    min_height: str = Form(""),
-    max_height: str = Form(""),
-    genders: List[str] = Form([]),
     scrape_interval: str = Form(""),
+    agency_interval: str = Form(""),
     window_0_6: str = Form(""),
     window_6_12: str = Form(""),
     window_12_18: str = Form(""),
     window_18_24: str = Form(""),
-    filter_groups: str = Form("[]"),
-    agency_interval: str = Form(""),
-    whatsapp_template: str = Form(""),
 ):
     if isinstance(user, RedirectResponse):
         return user
 
-    s = db.query(ScraperSettings).filter_by(id="settings").first()
-    if not s:
-        s = ScraperSettings(id="settings")
-        db.add(s)
-
-    s.min_age       = _opt_int(min_age)
-    s.max_age       = _opt_int(max_age)
-    s.min_weight    = _opt_int(min_weight)
-    s.max_weight    = _opt_int(max_weight)
-    s.min_height    = _opt_int(min_height)
-    s.max_height    = _opt_int(max_height)
-    s.gender_filter = ",".join(genders) if genders else None
+    s = _get_settings(db)
+    new_interval, new_agency = _opt_int(scrape_interval), _opt_int(agency_interval)
+    if new_interval is not None:
+        new_interval = max(5, new_interval)
+    if new_agency is not None:
+        new_agency = max(15, new_agency)
+    # Rescheduling restarts the countdown, so only when the value really changed
+    interval_changed = new_interval != s.scrape_interval_minutes
+    agency_changed = new_agency != s.agency_interval_minutes
+    s.scrape_interval_minutes = new_interval
+    s.agency_interval_minutes = new_agency
     s.window_0_6   = 1 if window_0_6   else 0
     s.window_6_12  = 1 if window_6_12  else 0
     s.window_12_18 = 1 if window_12_18 else 0
     s.window_18_24 = 1 if window_18_24 else 0
-
-    try:
-        groups = _json.loads(filter_groups)
-        if not isinstance(groups, list): groups = []
-    except Exception:
-        groups = []
-    s.filter_groups = _json.dumps(groups, ensure_ascii=False) if groups else None
-
-    new_interval = _opt_int(scrape_interval)
-    s.scrape_interval_minutes = new_interval
-    new_agency = _opt_int(agency_interval)
-    if new_agency is not None:
-        new_agency = max(15, new_agency)
-    agency_changed = new_agency != s.agency_interval_minutes
-    s.agency_interval_minutes = new_agency
-    s.whatsapp_template = whatsapp_template.strip()[:MAX_TEMPLATE_LENGTH] or None
     db.commit()
 
-    if agency_changed:   # rescheduling restarts the countdown, so only when it really changed
-        try:
-            from app.scheduler import AGENCY_INTERVAL_MINUTES, reschedule_agency_interval
-            reschedule_agency_interval(new_agency or AGENCY_INTERVAL_MINUTES)
-        except Exception:
-            pass
-
-    if new_interval:
-        try:
-            from app.scheduler import reschedule_interval
-            reschedule_interval(new_interval)
-        except Exception:
-            pass
-
-    return RedirectResponse("/settings?saved=1", status_code=303)
+    try:
+        from app.scheduler import reschedule_agency_interval, reschedule_interval
+        if interval_changed:
+            reschedule_interval(new_interval or settings.SCRAPE_INTERVAL_MINUTES)
+        if agency_changed:
+            reschedule_agency_interval(new_agency or _agency_default())
+    except Exception:
+        logger.exception("Herplannen na wijzigen van het interval mislukt")
+    return RedirectResponse("/settings/planning?saved=1", status_code=303)
 
 
-@router.get("/settings/reset")
-def settings_reset(
+@router.post("/settings/filters")
+def save_filters(
     db: Session = Depends(get_db),
     user=Depends(require_login),
+    filter_groups: str = Form(""),
 ):
     if isinstance(user, RedirectResponse):
         return user
 
-    s = db.query(ScraperSettings).filter_by(id="settings").first()
-    if s:
-        s.min_age = s.max_age = s.min_weight = s.max_weight = s.min_height = s.max_height = None
-        s.gender_filter = None
-        s.scrape_interval_minutes = None
-        db.commit()
+    if not filter_groups.strip():   # page script did not run: don't wipe the stored groups
+        return RedirectResponse("/settings/filters", status_code=303)
 
-    return RedirectResponse("/settings?saved=1", status_code=303)
+    s = _get_settings(db)
+    groups = _load_groups(filter_groups)
+    s.filter_groups = _json.dumps(groups, ensure_ascii=False) if groups else None
+    # Single filters from before the groups existed: no longer editable, so never leave them active
+    s.min_age = s.max_age = s.min_weight = s.max_weight = s.min_height = s.max_height = None
+    s.gender_filter = None
+    db.commit()
+    return RedirectResponse("/settings/filters?saved=1", status_code=303)
+
+
+@router.post("/settings/whatsapp")
+def save_whatsapp(
+    db: Session = Depends(get_db),
+    user=Depends(require_login),
+    template_nl: str = Form(""),
+    template_en: str = Form(""),
+):
+    if isinstance(user, RedirectResponse):
+        return user
+
+    s = _get_settings(db)
+
+    def own_text(text: str, lang: str) -> str | None:   # None = follow the default text
+        text = text.replace("\r\n", "\n").strip()[:MAX_TEMPLATE_LENGTH]
+        return text if text and text != DEFAULT_TEMPLATES[lang] else None
+
+    s.whatsapp_template = own_text(template_nl, "nl")
+    s.whatsapp_template_en = own_text(template_en, "en")
+    db.commit()
+    return RedirectResponse("/settings/whatsapp?saved=1", status_code=303)
 
 
 @router.post("/settings/wipe")
@@ -238,4 +289,4 @@ def settings_wipe(
     db.query(ScrapeRun).delete()
     db.commit()
 
-    return RedirectResponse("/settings?wiped=1", status_code=303)
+    return RedirectResponse("/settings/beheer?wiped=1", status_code=303)

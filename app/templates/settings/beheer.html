@@ -1,0 +1,10 @@
+{% extends "settings/_layout.html" %}
+{% block section %}
+{% if wiped %}<p role="status" class="mb-4 px-4 py-3 rounded-lg bg-orange-900/40 text-orange-300 text-sm">Alle profielen, foto's en scrapegeschiedenis zijn gewist.</p>{% endif %}
+<h3 class="text-base font-medium text-white mb-1">Alles wissen</h3>
+<p class="text-sm text-gray-300 mb-4 max-w-prose">Verwijdert alle profielen (ook van de bureaus), foto's en de scrapegeschiedenis. Dit kan niet ongedaan gemaakt worden. Je instellingen blijven bewaard.</p>
+<form method="post" action="/settings/wipe"
+      onsubmit="return confirm('Zeker weten? Dit verwijdert ALLE profielen, foto\'s en scrapegeschiedenis definitief.')">
+  <button type="submit" class="h-12 md:h-10 px-5 rounded-lg bg-red-900/60 hover:bg-red-800 border border-red-700 text-red-200 md:text-sm font-medium transition">Alles wissen</button>
+</form>
+{% endblock %}
