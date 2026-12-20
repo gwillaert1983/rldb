@@ -1,0 +1,31 @@
+{% set kinds = {'photos': "Foto's aanvullen", 'agency': 'Bureaus', 'search': 'Zoekopdracht'} %}
+<ul class="divide-y divide-gray-800/60">
+  {% for run in runs %}
+  {% set interrupted = run.error_message == restart_message %}
+  {% set status = run.status.value %}
+  {% set agency = run.run_type == 'agency' %}
+  <li class="px-4 py-2.5 md:pl-11">
+    <div class="flex items-baseline gap-3 text-sm">
+      <span class="text-gray-200 tabular-nums">{{ run.started_at | to_local('%H:%M') }}</span>
+      <span class="text-gray-400">{{ kinds.get(run.run_type, 'Redlights') }}</span>
+      <span class="ml-auto flex flex-wrap justify-end gap-x-3 tabular-nums">
+        {% if status == 'running' %}<span class="text-yellow-400">Bezig</span>
+        {% elif status == 'stopped' %}<span class="text-orange-400">Gestopt</span>
+        {% elif interrupted %}<span class="text-gray-400" title="De app is herstart tijdens deze run">Onderbroken</span>
+        {% elif status == 'failed' %}<span class="text-red-400">Mislukt</span>{% endif %}
+        {% if run.profiles_updated %}<a href="{{ '/bureaus/activiteit' if agency else '/?run_id=' ~ run.id ~ '&run_filter=updated' }}" class="text-blue-300 underline decoration-blue-300/40 underline-offset-2">{{ run.profiles_updated }} gewijzigd</a>{% endif %}
+        {% if run.profiles_new %}<a href="{{ '/bureaus/activiteit' if agency else '/?run_id=' ~ run.id ~ '&run_filter=new' }}" class="text-green-400 underline decoration-green-400/40 underline-offset-2">{{ run.profiles_new }} nieuw</a>{% endif %}
+      </span>
+    </div>
+    <p class="text-xs text-gray-500 tabular-nums mt-0.5">
+      {{ run.profiles_found or 0 }} gevonden{% if run.profiles_skipped %}, {{ run.profiles_skipped }} overgeslagen{% endif %}{% if run.photos_downloaded %}, {{ run.photos_downloaded }} foto{{ "'s" if run.photos_downloaded != 1 }}{% endif %}{% if run.finished_at and not interrupted %}{% set sec = (run.finished_at - run.started_at).total_seconds() | int %}, duur {{ ((sec + 30) // 60) ~ ' min' if sec >= 60 else sec ~ ' s' }}{% endif %}
+    </p>
+    {% if run.error_message and not interrupted %}<p class="text-xs text-red-400 font-mono mt-1 break-words">{{ run.error_message }}</p>{% endif %}
+  </li>
+  {% else %}
+  <li class="px-4 py-3 md:pl-11 text-sm text-gray-400">Geen enkele run leverde iets op.</li>
+  {% endfor %}
+</ul>
+{% if hidden %}
+<button type="button" data-show-all class="tap w-full h-11 px-4 md:pl-11 text-left text-sm text-blue-300 hover:bg-gray-800/40 transition">Toon ook {{ hidden }} run{{ 's' if hidden != 1 }} zonder resultaat</button>
+{% endif %}

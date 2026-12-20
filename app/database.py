@@ -117,6 +117,7 @@ def init_db():
     _migrate(text("CREATE INDEX IF NOT EXISTS idx_profiles_last_changed ON profiles (last_changed)"))
     _migrate(text("CREATE INDEX IF NOT EXISTS idx_profiles_location ON profiles (location)"))
     _migrate(text("CREATE INDEX IF NOT EXISTS idx_profiles_display_name ON profiles (display_name)"))
+    _migrate(text("CREATE INDEX IF NOT EXISTS idx_scrape_runs_started_at ON scrape_runs (started_at)"))
     _migrate(text("CREATE INDEX IF NOT EXISTS idx_ads_category ON advertisements (category)"))
     _migrate(text("CREATE INDEX IF NOT EXISTS idx_ads_is_active ON advertisements (is_active)"))
     _migrate(text("CREATE INDEX IF NOT EXISTS idx_ads_location ON advertisements (location)"))

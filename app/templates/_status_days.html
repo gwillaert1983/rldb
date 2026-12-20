@@ -1,0 +1,21 @@
+{# One row per day; the runs are loaded when a day is opened (status.html). #}
+{% for d in days %}
+<details data-day="{{ d.key }}" class="border-b border-gray-800 last:border-0" {{ 'data-today' if d.is_today }}>
+  <summary class="tap flex items-center gap-3 min-h-[3.5rem] px-4 py-2 cursor-pointer list-none hover:bg-gray-800/40 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500">
+    <svg class="day-arrow w-3.5 h-3.5 text-gray-500 shrink-0 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+    <span class="flex-1 min-w-0">
+      <span class="block text-sm text-gray-100">{{ d.label }}</span>
+      <span class="block text-xs text-gray-400 tabular-nums">{{ d.runs }} run{{ 's' if d.runs != 1 }}{% if d.photos %}, {{ d.photos }} foto{{ "'s" if d.photos != 1 }}{% endif %}</span>
+    </span>
+    <span class="flex flex-wrap justify-end gap-x-3 gap-y-0.5 text-sm tabular-nums">
+      {% if d.failed %}<span class="text-red-400">{{ d.failed }} mislukt</span>{% endif %}
+      {% if d.updated %}<span class="text-blue-300">{{ d.updated }} gewijzigd</span>{% endif %}
+      <span class="{{ 'text-green-400 font-medium' if d.new else 'text-gray-500' }}">{{ d.new }} nieuw</span>
+    </span>
+  </summary>
+  <div data-runs class="bg-gray-950/50"></div>
+</details>
+{% endfor %}
+{% if older_before %}
+<button type="button" data-older="{{ older_before }}" class="tap w-full h-12 text-sm text-blue-300 hover:bg-gray-800/40 transition">Oudere dagen tonen</button>
+{% endif %}

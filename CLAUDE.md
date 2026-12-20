@@ -59,7 +59,7 @@ App draait op `localhost:8000`.
 - **Aanraking**: horizontale vegen altijd via `onSwipeX()` (`base.html`): richtingsvergrendeling + `touchcancel`, anders telt schuin scrollen als veeg (= archiveren!). Pull-to-refresh zit ook in `base.html`; een pagina kan `window.onPullRefresh` zetten om zonder herladen te verversen (dashboard doet dat). Uit op `/swipe` en `/settings/*`, en zodra er iets getypt is.
 - **Selecteren in archief**: selectiemodus in `dashboard.html`; "Alles selecteren" haalt via `/profiles/more?ids_only=1` de ids van álle resultaten van het filter op (niet enkel geladen kaarten). Bulkacties gaan in ± 20 stappen met voortgangsbalk (max 200 ids per request, `BULK_MAX`), set-based SQL. Profielen met bezoeken worden nooit verwijderd. Verwijderde profielen die nog online staan, komen terug als nieuw: het archief is ook de "niet meer tonen"-lijst van de scraper.
 - **App-icoon**: `app/static/` (publiek, geen login), tags in `_icons.html`. Nieuw ontwerp → `?v=` verhogen.
-- **Status**: Live voortgangsbalk (profiles_processed / profiles_found) via 5s polling op `/status/data`
+- **Status**: Live voortgangsbalk (profiles_processed / profiles_found) via 5s polling op `/status/data`. Runs per dag: 14 dagen totalen (`/status/days?before=`), losse runs pas bij openen (`/status/day/{datum}?all=1`), lege runs standaard verborgen. ~170 runs/dag → nooit alle runs als ORM-objecten laden; in SQL per UTC-uur optellen en in Python naar Belgische dag omzetten.
 
 ## Bestandsstructuur
 

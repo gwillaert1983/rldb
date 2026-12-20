@@ -1,10 +1,10 @@
 import pytz
 from collections import defaultdict
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from sqlalchemy import func, or_
+from sqlalchemy import and_, case, func, or_
 from sqlalchemy.orm import Session
 
 from app.dependencies import get_db, require_login
@@ -31,36 +31,99 @@ def _utc_to_local(dt) -> str | None:
     return dt.astimezone(tz).strftime("%d/%m/%Y %H:%M")
 
 
-def _group_runs_by_day(runs: list) -> list[dict]:
-    tz = pytz.timezone("Europe/Brussels")
-    today = datetime.now(tz).date()
-    groups: dict = defaultdict(list)
-    for run in runs:
-        dt = run.started_at
-        if dt.tzinfo is None:
-            dt = pytz.utc.localize(dt)
-        groups[dt.astimezone(tz).date()].append(run)
-    return [
-        {"date": day.strftime("%d/%m/%Y"), "is_today": day == today, "runs": groups[day]}
-        for day in sorted(groups.keys(), reverse=True)
+DAYS_PER_PAGE = 14
+RESTART_MESSAGE = "Onderbroken bij herstart"   # set by init_db(): a deploy, not a real failure
+WEEKDAYS = ("ma", "di", "wo", "do", "vr", "za", "zo")
+MONTHS = ("januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus",
+          "september", "oktober", "november", "december")
+TZ = pytz.timezone("Europe/Brussels")
+
+
+def _day_start_utc(day: date) -> datetime:
+    """Start of a Belgian calendar day as naive UTC, as stored in the database."""
+    return TZ.localize(datetime(day.year, day.month, day.day)).astimezone(pytz.utc).replace(tzinfo=None)
+
+
+def _hour_to_local(hour: str) -> datetime:
+    return pytz.utc.localize(datetime.strptime(hour, "%Y-%m-%d %H")).astimezone(TZ)
+
+
+def _day_label(day: date, today: date) -> str:
+    if day == today:
+        return "Vandaag"
+    if day == today - timedelta(days=1):
+        return "Gisteren"
+    year = f" {day.year}" if day.year != today.year else ""
+    return f"{WEEKDAYS[day.weekday()]} {day.day} {MONTHS[day.month - 1]}{year}"
+
+
+def _run_days(db, before: date | None = None) -> dict:
+    """Totals per day for DAYS_PER_PAGE days, ending today or the day before `before`.
+
+    Runs every 10 minutes means ~170 rows a day, so the database adds them up per (UTC) hour;
+    here the hours are only put in the right Belgian day. The runs themselves: _day_runs().
+    """
+    today = datetime.now(TZ).date()
+    end = min(before, today + timedelta(days=1)) if before else today + timedelta(days=1)
+    start = end - timedelta(days=DAYS_PER_PAGE)
+    hour = func.strftime("%Y-%m-%d %H", ScrapeRun.started_at)
+    failed = case((and_(ScrapeRun.status == ScrapeStatus.failed,
+                        func.coalesce(ScrapeRun.error_message, "") != RESTART_MESSAGE), 1), else_=0)
+    rows = (
+        db.query(hour, func.count(ScrapeRun.id), func.sum(ScrapeRun.profiles_new),
+                 func.sum(ScrapeRun.profiles_updated), func.sum(ScrapeRun.photos_downloaded), func.sum(failed))
+        .filter(ScrapeRun.started_at >= _day_start_utc(start), ScrapeRun.started_at < _day_start_utc(end))
+        .group_by(hour)
+        .all()
+    )
+    totals: dict = defaultdict(lambda: [0] * 5)
+    for h, *values in rows:
+        day = totals[_hour_to_local(h).date()]
+        for i, v in enumerate(values):
+            day[i] += v or 0
+    days = [
+        {"key": d.isoformat(), "label": _day_label(d, today), "is_today": d == today,
+         **dict(zip(("runs", "new", "updated", "photos", "failed"), totals[d]))}
+        for d in sorted(totals, reverse=True)
     ]
+    older = db.query(ScrapeRun.id).filter(ScrapeRun.started_at < _day_start_utc(start)).first() is not None
+    return {"days": days, "older_before": start.isoformat() if older else None}
+
+
+def _day_runs(db, day: date, show_all: bool) -> dict:
+    query = db.query(ScrapeRun).filter(
+        ScrapeRun.started_at >= _day_start_utc(day),
+        ScrapeRun.started_at < _day_start_utc(day + timedelta(days=1)),
+    )
+    total = query.count()
+    if not show_all:   # only runs that found something, or didn't end normally
+        query = query.filter(or_(
+            ScrapeRun.profiles_new > 0, ScrapeRun.profiles_updated > 0,
+            ScrapeRun.photos_downloaded > 0, ScrapeRun.status != ScrapeStatus.completed,
+        ))
+    runs = query.order_by(ScrapeRun.started_at.desc()).all()
+    return {"key": day.isoformat(), "runs": runs, "hidden": total - len(runs), "restart_message": RESTART_MESSAGE}
+
+
+_not_agency = or_(ScrapeRun.run_type.is_(None), ScrapeRun.run_type != "agency")   # bureaus have their own page
+
+
+def _last_run(db):
+    return db.query(ScrapeRun).filter(_not_agency).order_by(ScrapeRun.started_at.desc()).first()
 
 
 def _compute_heatmap(db) -> dict:
-    tz = pytz.timezone("Europe/Brussels")
-    runs = (db.query(ScrapeRun)
-            .filter(ScrapeRun.status == ScrapeStatus.completed)
-            .filter(or_(ScrapeRun.run_type.is_(None), ScrapeRun.run_type != "agency"))   # bureaus have their own
+    changes = func.sum(func.coalesce(ScrapeRun.profiles_new, 0) + func.coalesce(ScrapeRun.profiles_updated, 0))
+    hour = func.strftime("%Y-%m-%d %H", ScrapeRun.started_at)
+    rows = (db.query(hour, changes)
+            .filter(ScrapeRun.status == ScrapeStatus.completed, _not_agency)
+            .filter(or_(ScrapeRun.profiles_new > 0, ScrapeRun.profiles_updated > 0))
+            .group_by(hour)
             .all())
     grid = [[0] * 7 for _ in range(4)]  # [slot 0-3][weekday 0-6]
-    for r in runs:
-        dt = r.started_at
-        if dt.tzinfo is None:
-            dt = pytz.utc.localize(dt)
-        local = dt.astimezone(tz)
-        slot = local.hour // 6
-        day = local.weekday()
-        grid[slot][day] += (r.profiles_new or 0) + (r.profiles_updated or 0)
+    for h, n in rows:
+        local = _hour_to_local(h)
+        grid[local.hour // 6][local.weekday()] += n
     max_val = max((max(row) for row in grid), default=1) or 1
     return {"grid": grid, "max_val": max_val}
 
@@ -82,9 +145,8 @@ def status_page(
     total_profiles = db.query(Profile).count()
     total_photos = db.query(Photo).count()
     storage_bytes = db.query(func.sum(Photo.file_size_bytes)).scalar() or 0
-    recent_runs = db.query(ScrapeRun).order_by(ScrapeRun.started_at.desc()).limit(150).all()
-    last_run = recent_runs[0] if recent_runs else None
-    runs_by_day = _group_runs_by_day(recent_runs)
+    total_runs = db.query(func.count(ScrapeRun.id)).scalar()
+    last_run = _last_run(db)
 
     return templates.TemplateResponse(
         "status.html",
@@ -95,13 +157,42 @@ def status_page(
             "storage_bytes": storage_bytes,
             "storage_fmt": _fmt_bytes(storage_bytes),
             "last_run": last_run,
-            "recent_runs": recent_runs,
-            "runs_by_day": runs_by_day,
+            "total_runs": total_runs,
+            **_run_days(db),
             "is_running": scrape_is_running(),
             "next_run_time": get_next_run_time(),
             "heatmap": _compute_heatmap(db),
         },
     )
+
+
+def _parse_day(value: str) -> date | None:
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+@router.get("/status/days", response_class=HTMLResponse)
+def status_days(request: Request, before: str = "", db: Session = Depends(get_db), user=Depends(require_login)):
+    """Day overview (HTML part): the newest days, or the ones before `before`."""
+    if isinstance(user, RedirectResponse):
+        return HTMLResponse("", status_code=401)
+    day = _parse_day(before) if before else None
+    if before and day is None:
+        return HTMLResponse("", status_code=400)
+    return templates.TemplateResponse("_status_days.html", {"request": request, **_run_days(db, day)})
+
+
+@router.get("/status/day/{key}", response_class=HTMLResponse)
+def status_day(key: str, request: Request, all: int = 0, db: Session = Depends(get_db), user=Depends(require_login)):
+    """Runs of one day (HTML part)."""
+    if isinstance(user, RedirectResponse):
+        return HTMLResponse("", status_code=401)
+    day = _parse_day(key)
+    if day is None:
+        return HTMLResponse("", status_code=400)
+    return templates.TemplateResponse("_status_runs.html", {"request": request, **_day_runs(db, day, bool(all))})
 
 
 @router.get("/status/running", response_class=JSONResponse)
@@ -126,8 +217,8 @@ def status_data(
     total_profiles = db.query(Profile).count()
     total_photos = db.query(Photo).count()
     storage_bytes = db.query(func.sum(Photo.file_size_bytes)).scalar() or 0
-    recent_runs = db.query(ScrapeRun).order_by(ScrapeRun.started_at.desc()).limit(150).all()
-    last_run = recent_runs[0] if recent_runs else None
+    total_runs = db.query(func.count(ScrapeRun.id)).scalar()
+    last_run = _last_run(db)
 
     def fmt_run(r):
         duration = None
@@ -153,9 +244,8 @@ def status_data(
         "total_profiles": total_profiles,
         "total_photos": total_photos,
         "storage_fmt": _fmt_bytes(storage_bytes),
-        "runs_count": len(recent_runs),
+        "runs_count": total_runs,
         "last_run": fmt_run(last_run) if last_run else None,
-        "recent_runs": [fmt_run(r) for r in recent_runs],
         "next_run_time": get_next_run_time(),
     })
 
