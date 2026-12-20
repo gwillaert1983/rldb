@@ -960,6 +960,7 @@ def profiles_more(
     weight_max: int = Query(None),
     height_min: int = Query(None),
     height_max: int = Query(None),
+    ids_only: int = Query(0),
     db: Session = Depends(get_db),
     user=Depends(require_login),
 ):
@@ -979,6 +980,10 @@ def profiles_more(
         weight_min=weight_min, weight_max=weight_max,
         height_min=height_min, height_max=height_max,
     )
+    if ids_only:   # "select all" in the archive: every match, not only the loaded cards
+        ids = [r[0] for r in query.filter(Profile.is_archived == True).with_entities(Profile.id)]
+        return JSONResponse({"ids": ids})
+
     # `pages` > 1 lets the client restore several infinite-scroll pages at once.
     # One extra row tells us whether there is more, without a separate count query.
     limit = PAGE_SIZE * pages
@@ -1206,21 +1211,36 @@ def toggle_favourite(
     return JSONResponse({"ok": True})
 
 
+BULK_MAX = 200   # ids per request; the page sends larger selections in batches
+
+
+def _bulk_ids(body: dict) -> list[str]:
+    ids = body.get("ids") or []
+    return [str(i) for i in ids[:BULK_MAX]] if isinstance(ids, list) else []
+
+
 @router.post("/profiles/bulk-delete")
 def bulk_delete_profiles(
     body: dict = Body(...),
     db: Session = Depends(get_db),
     user=Depends(require_login),
 ):
+    """Delete archived profiles. Profiles with visits are kept, as in delete_profile()."""
     if isinstance(user, RedirectResponse):
         return JSONResponse({"error": "unauthorized"}, status_code=401)
-    ids = body.get("ids", [])
+    ids = _bulk_ids(body)
     if not ids:
-        return JSONResponse({"deleted": 0})
-    for p in db.query(Profile).filter(Profile.id.in_(ids)).all():
-        db.delete(p)
-    db.commit()
-    return JSONResponse({"deleted": len(ids)})
+        return JSONResponse({"deleted": 0, "kept": 0})
+    found = {r[0] for r in db.query(Profile.id).filter(Profile.id.in_(ids), Profile.is_archived == True)}
+    visited = {r[0] for r in db.query(Visit.profile_id).filter(Visit.profile_id.in_(ids)).distinct()}
+    doomed = list(found - visited)
+    if doomed:
+        # One statement per table: db.delete() would cost several roundtrips per profile
+        for model in (Photo, Advertisement):
+            db.query(model).filter(model.profile_id.in_(doomed)).delete(synchronize_session=False)
+        db.query(Profile).filter(Profile.id.in_(doomed)).delete(synchronize_session=False)
+        db.commit()
+    return JSONResponse({"deleted": len(doomed), "kept": len(found & visited)})
 
 
 @router.post("/profiles/bulk-restore")
@@ -1231,12 +1251,10 @@ def bulk_restore_profiles(
 ):
     if isinstance(user, RedirectResponse):
         return JSONResponse({"error": "unauthorized"}, status_code=401)
-    ids = body.get("ids", [])
+    ids = _bulk_ids(body)
     if not ids:
         return JSONResponse({"restored": 0})
-    count = 0
-    for p in db.query(Profile).filter(Profile.id.in_(ids)).all():
-        p.is_archived = False
-        count += 1
+    count = db.query(Profile).filter(Profile.id.in_(ids), Profile.is_archived == True).update(
+        {"is_archived": False}, synchronize_session=False)
     db.commit()
     return JSONResponse({"restored": count})

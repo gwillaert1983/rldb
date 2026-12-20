@@ -29,7 +29,7 @@
   </td>
   <td class="px-2 py-2 text-center whitespace-nowrap" onclick="event.stopPropagation()">
     {% if profile.is_archived %}
-    <input type="checkbox" class="profile-checkbox w-4 h-4 accent-blue-500 cursor-pointer"
+    <input type="checkbox" class="profile-checkbox w-5 h-5 accent-blue-500 cursor-pointer"
            data-id="{{ profile.id }}" onchange="toggleSelect('{{ profile.id }}', this.checked)"
            aria-label="Selecteer {{ name }}">
     {% else %}

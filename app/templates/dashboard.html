@@ -257,7 +257,7 @@
     <div class="flex items-center justify-between mb-4">
       <span class="text-gray-500 text-sm flex items-center gap-3">
         {% if archive_view %}
-        Archief — {{ total }} profiel{{ 'en' if total != 1 else '' }}
+        <span>Archief — <span id="archive-total">{{ total }}</span> profiel{{ 'en' if total != 1 else '' }}</span>
         {% elif contacted_view %}
         Gecontacteerd — {{ total }} profiel{{ 'en' if total != 1 else '' }}
         {% elif visited_view %}
@@ -267,12 +267,11 @@
         {% else %}
         {{ total }} profiel{{ 'en' if total != 1 else '' }}
         {% endif %}
-        {% if (archive_view or contacted_view or visited_view) and total %}
-        <button onclick="selectAllVisible()" class="text-xs text-gray-600 hover:text-blue-400 transition">
-          Alles selecteren
-        </button>
-        {% endif %}
       </span>
+      {% if archive_view and total %}
+      <button type="button" id="btn-select" onclick="setSelectMode(!_selectMode)" aria-pressed="false"
+              class="tap ml-auto mr-3 h-9 px-3 rounded-lg border border-gray-700 text-sm text-gray-200 hover:border-gray-500 transition">Selecteren</button>
+      {% endif %}
       <div class="flex rounded-lg overflow-hidden border border-gray-800 shrink-0">
         <button id="btn-grid" type="button" onclick="setView('grid')" title="Rasterweergave"
           class="px-3 py-1.5 text-gray-400 hover:text-white transition">
@@ -391,22 +390,28 @@
 </div><!-- /flex wrapper -->
 
 <!-- Multi-select actiebalk -->
-<div id="selection-bar"
-     style="bottom: calc(1.5rem + var(--tabbar-h, 0px))"
-     class="hidden fixed left-1/2 -translate-x-1/2
-            bg-gray-900 border border-gray-700 rounded-xl shadow-2xl shadow-black/50
-            px-5 py-3 flex items-center gap-3 z-40 whitespace-nowrap">
-  <span id="selection-count" class="text-sm text-white font-medium"></span>
-  <button onclick="restoreSelected()"
-          class="bg-blue-600 hover:bg-blue-500 px-3 py-1.5 rounded-lg text-xs font-medium transition">
-    ↩ Herstellen
-  </button>
-  <button onclick="deleteSelected()"
-          class="bg-red-900/60 hover:bg-red-800 border border-red-800/60 text-red-300
-                 px-3 py-1.5 rounded-lg text-xs font-medium transition">
-    🗑 Verwijderen
-  </button>
-  <button onclick="clearSelection()" class="text-gray-500 hover:text-gray-300 transition text-xs ml-1">✕</button>
+<div id="selection-bar" role="region" aria-label="Selectie"
+     style="bottom: calc(.75rem + var(--tabbar-h, 0px))"
+     class="hidden fixed inset-x-3 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 z-40
+            bg-gray-900 border border-gray-700 rounded-xl shadow-2xl shadow-black/50 p-3">
+  <div class="md:flex md:items-center md:gap-4">
+  <div class="flex items-center gap-3">
+    <button type="button" onclick="setSelectMode(false)" aria-label="Selectie sluiten"
+            class="tap w-10 h-10 -m-1 flex items-center justify-center rounded-full text-gray-400 hover:text-white">✕</button>
+    <span id="selection-count" role="status" class="flex-1 md:min-w-[9rem] text-sm text-white font-medium tabular-nums"></span>
+    <button type="button" id="btn-select-all" onclick="toggleSelectAll()"
+            class="tap h-10 px-3 rounded-lg text-sm text-blue-300 hover:bg-gray-800 disabled:opacity-50 transition">Alles selecteren</button>
+  </div>
+  <div class="grid grid-cols-2 gap-2 mt-2 md:mt-0 md:flex">
+    <button type="button" id="btn-bulk-restore" onclick="restoreSelected()"
+            class="tap h-11 md:h-10 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 text-sm text-white font-medium transition disabled:opacity-40 disabled:pointer-events-none">Herstellen</button>
+    <button type="button" id="btn-bulk-delete" onclick="deleteSelected()"
+            class="tap h-11 md:h-10 px-4 rounded-lg bg-red-900/60 hover:bg-red-800 border border-red-800 text-sm text-red-200 font-medium transition disabled:opacity-40 disabled:pointer-events-none">Verwijderen</button>
+  </div>
+  </div>
+  <div id="bulk-progress" class="hidden mt-3 h-2 rounded-full bg-gray-700 overflow-hidden" role="progressbar" aria-label="Voortgang" aria-valuemin="0" aria-valuemax="100">
+    <div class="h-full rounded-full bg-blue-500" style="width: 0; transition: width .4s ease-out"></div>
+  </div>
 </div>
 
 <!-- Toast (archiveren/favoriet met ongedaan maken) -->
@@ -424,6 +429,11 @@
 
 <style>
   .profile-card.is-last-viewed { box-shadow: 0 0 0 2px rgb(59 130 246 / .8); }
+  .profile-card.is-selected { box-shadow: 0 0 0 3px rgb(59 130 246); }
+  .profile-card.is-selected img { opacity: .6; }
+  tr.profile-card.is-selected { box-shadow: inset 3px 0 0 rgb(59 130 246); background: rgb(59 130 246 / .14); }
+  .selecting .profile-card { cursor: pointer; user-select: none; -webkit-user-select: none; }
+  .selecting #scroll-sentinel { margin-bottom: 8rem; }  /* last row stays clear of the selection bar */
   tr.profile-card.is-last-viewed { box-shadow: inset 3px 0 0 rgb(59 130 246); background: rgb(59 130 246 / .08); }
 </style>
 
@@ -492,7 +502,7 @@ async function archiveProfile(profileId) {
   const resp = await fetch('/profile/' + profileId + '/archive', { method: 'POST' });
   if (!resp.ok) return;
   const putBack = _removeCard(profileId);
-  showToast('Gearchiveerd', async () => {
+  showToast(_IS_ARCHIVE_VIEW ? 'Hersteld' : 'Gearchiveerd', async () => {
     const r = await fetch('/profile/' + profileId + '/archive', { method: 'POST' });  // toggle back
     if (r.ok) putBack();
   });
@@ -548,67 +558,150 @@ async function deleteProfile(profileId) {
   if (resp.ok) _removeCard(profileId);
 }
 
-// --- Multi-select ---
+const _mainEl = document.querySelector('main');
+
+// --- Multi-select (archief) ---
+// Selection mode: a tap anywhere on a card selects it. Ticking a checkbox starts the mode too.
 const selectedIds = new Set();
+// About 20 steps, so the progress bar keeps moving; at most BULK_MAX (dashboard.py) per request
+const _batchSize = n => Math.min(200, Math.max(10, Math.ceil(n / 20)));
+let _selectMode = false;
+let _allIds = null;           // ids of every match, once "Alles selecteren" was used
+let _lastPicked = null;
+let _bulkBusy = false;
+
+function setSelectMode(on) {
+  if (_bulkBusy) return;
+  _selectMode = on;
+  _mainEl.classList.toggle('selecting', on);
+  const b = document.getElementById('btn-select');
+  if (b) { b.textContent = on ? 'Klaar' : 'Selecteren'; b.setAttribute('aria-pressed', on); }
+  if (!on) { selectedIds.clear(); _allIds = null; _lastPicked = null; }
+  updateSelectionBar();
+}
 
 function toggleSelect(profileId, checked) {
+  if (_bulkBusy) return updateSelectionBar();
   if (checked) selectedIds.add(profileId);
   else selectedIds.delete(profileId);
-  updateSelectionBar();
+  _lastPicked = profileId;
+  if (!_selectMode) setSelectMode(true);
+  else updateSelectionBar();
 }
 
+// Also marks the cards; infinite scroll calls this for newly loaded ones.
 function updateSelectionBar() {
-  const bar = document.getElementById('selection-bar');
-  const countEl = document.getElementById('selection-count');
-  if (!bar) return;
-  if (selectedIds.size > 0) {
-    bar.classList.remove('hidden');
-    countEl.textContent = selectedIds.size + ' geselecteerd';
-  } else {
-    bar.classList.add('hidden');
-  }
-}
-
-function clearSelection() {
-  selectedIds.clear();
-  document.querySelectorAll('.profile-checkbox').forEach(cb => cb.checked = false);
-  updateSelectionBar();
-}
-
-function selectAllVisible() {
   document.querySelectorAll('.profile-checkbox').forEach(cb => {
-    cb.checked = true;
-    toggleSelect(cb.dataset.id, true);
+    const on = selectedIds.has(cb.dataset.id);
+    cb.checked = on;
+    cb.closest('[data-card]').classList.toggle('is-selected', on);
   });
+  document.getElementById('selection-bar').classList.toggle('hidden', !_selectMode);
+  if (_bulkBusy) return;
+  const n = selectedIds.size;
+  document.getElementById('selection-count').textContent = n ? n + ' geselecteerd' : 'Tik profielen aan';
+  document.getElementById('btn-bulk-restore').disabled = !n;
+  document.getElementById('btn-bulk-delete').disabled = !n;
+  document.getElementById('btn-select-all').textContent = _allIds && n >= _allIds.length && n ? 'Niets selecteren' : 'Alles selecteren';
 }
+
+window.addEventListener('click', e => {
+  if (!_selectMode) return;
+  const card = e.target.closest('[data-card]');
+  if (!card || e.target.closest('label, input') || !card.querySelector('.profile-checkbox')) return;
+  e.preventDefault(); e.stopPropagation();       // not the link underneath
+  if (_bulkBusy) return;
+  const id = card.dataset.card, on = !selectedIds.has(id);
+  if (e.shiftKey && _lastPicked) {               // range on a PC
+    const ids = [...card.parentElement.querySelectorAll('[data-card]')].map(c => c.dataset.card);
+    const a = ids.indexOf(_lastPicked), b = ids.indexOf(id);
+    if (a >= 0) ids.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(x => selectedIds.add(x));
+  }
+  toggleSelect(id, e.shiftKey || on);
+}, true);
+
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && _selectMode) setSelectMode(false); });
+
+// Everything that matches the current filters, also what isn't loaded yet.
+async function toggleSelectAll() {
+  if (_bulkBusy) return;
+  const btn = document.getElementById('btn-select-all');
+  if (_allIds && selectedIds.size >= _allIds.length) { selectedIds.clear(); _allIds = null; return updateSelectionBar(); }
+  btn.disabled = true; btn.textContent = 'Laden…';
+  try {
+    const params = _currentParams(1);
+    params.set('ids_only', '1');
+    const query = params.toString();
+    const resp = await fetch('/profiles/more?' + query, { cache: 'no-store' });
+    if (!resp.ok) throw new Error();
+    const { ids } = await resp.json();
+    const now = _currentParams(1); now.set('ids_only', '1');
+    if (_selectMode && now.toString() === query) {   // filter changed meanwhile: those ids no longer fit
+      _allIds = ids;
+      ids.forEach(id => selectedIds.add(id));
+    }
+  } catch (e) { showToast('Selecteren mislukt, probeer opnieuw'); }
+  finally { btn.disabled = false; updateSelectionBar(); }
+}
+
+async function _bulk(url, busyLabel, countKey) {
+  const ids = [...selectedIds], bar = document.getElementById('selection-bar');
+  const out = { done: 0, kept: 0, failed: false }, size = _batchSize(ids.length);
+  const progress = document.getElementById('bulk-progress');
+  const step = i => {
+    const pct = Math.round(i / ids.length * 100);
+    document.getElementById('selection-count').textContent = `${busyLabel} ${i} / ${ids.length}`;
+    progress.setAttribute('aria-valuenow', pct);
+    progress.firstElementChild.style.width = Math.max(pct, 3) + '%';   // visible from the first moment
+  };
+  _bulkBusy = true;
+  bar.querySelectorAll('button').forEach(b => { b.disabled = true; });
+  progress.classList.remove('hidden');
+  step(0);
+  const leaving = e => e.preventDefault();
+  window.addEventListener('beforeunload', leaving);
+  try {
+    for (let i = 0; i < ids.length; i += size) {
+      const resp = await fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: ids.slice(i, i + size) }),
+      });
+      if (!resp.ok) throw new Error();
+      const d = await resp.json();
+      out.done += d[countKey]; out.kept += d.kept || 0;
+      step(Math.min(i + size, ids.length));
+    }
+  } catch (e) { out.failed = true; }
+  window.removeEventListener('beforeunload', leaving);
+  _bulkBusy = false;
+  progress.classList.add('hidden');
+  progress.firstElementChild.style.width = '0';
+  bar.querySelectorAll('button').forEach(b => { b.disabled = false; });
+  const total = document.getElementById('archive-total');
+  if (total) total.textContent = Math.max(0, parseInt(total.textContent, 10) - out.done);
+  setSelectMode(false);
+  await _fetchProfiles(1, true);   // pages have shifted: reload the list
+  return out;
+}
+
+const _n = (n, one, many) => n + ' ' + (n === 1 ? one : many);
 
 async function deleteSelected() {
-  if (selectedIds.size === 0) return;
-  if (!confirm('Verwijder ' + selectedIds.size + ' profiel(en) permanent? Dit kan niet ongedaan gemaakt worden.')) return;
-  const ids = [...selectedIds];
-  const resp = await fetch('/profiles/bulk-delete', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ids }),
-  });
-  if (resp.ok) {
-    ids.forEach(id => { _cards(id).forEach(c => c.remove()); selectedIds.delete(id); });
-    updateSelectionBar();
-  }
+  const n = selectedIds.size;
+  if (!n || _bulkBusy) return;
+  if (!confirm(`${_n(n, 'profiel', 'profielen')} definitief verwijderen? Dit kan niet ongedaan gemaakt worden.\n\n` +
+               'Staat een profiel nog online en past het in je filters, dan komt het bij een volgende scrape terug als nieuw. ' +
+               'Profielen met bezoeken blijven bewaard.')) return;
+  const r = await _bulk('/profiles/bulk-delete', 'Verwijderen', 'deleted');
+  showToast((r.failed ? 'Onderbroken: ' : '') + `${r.done} verwijderd` + (r.kept ? `, ${r.kept} met bezoeken bewaard` : ''));
 }
 
 async function restoreSelected() {
-  if (selectedIds.size === 0) return;
-  const ids = [...selectedIds];
-  const resp = await fetch('/profiles/bulk-restore', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ids }),
-  });
-  if (resp.ok) {
-    ids.forEach(id => { _cards(id).forEach(c => c.remove()); selectedIds.delete(id); });
-    updateSelectionBar();
-  }
+  const n = selectedIds.size;
+  if (!n || _bulkBusy) return;
+  if (n > 20 && !confirm(`${n} profielen terugzetten uit het archief?`)) return;
+  const r = await _bulk('/profiles/bulk-restore', 'Herstellen', 'restored');
+  showToast((r.failed ? 'Onderbroken: ' : '') + `${r.done} hersteld`);
 }
 
 // --- Filter wissen ---
@@ -620,7 +713,6 @@ function clearFilters() {
 }
 
 // --- Unified fetch (instant filter + infinite scroll) ---
-const _mainEl = document.querySelector('main');
 let _page = 1;
 let _hasMore = {{ 'true' if total_pages > 1 else 'false' }};
 let _loading = false;
@@ -658,6 +750,7 @@ async function _fetchProfiles(page, replace, pages = 1) {
     const tbody = document.querySelector('#view-list tbody');
     if (!grid) return;
     if (replace) {
+      if (_selectMode && !_bulkBusy) setSelectMode(false);   // never keep profiles selected that are out of sight
       grid.innerHTML = data.grid_html;
       if (tbody) tbody.innerHTML = data.list_html;
       _page = 1;
@@ -674,6 +767,7 @@ async function _fetchProfiles(page, replace, pages = 1) {
     }
     _hasMore = data.has_more;
     if (window._onGridUpdated) window._onGridUpdated();
+    if (_selectMode) updateSelectionBar();
   } catch(e) { failed = true; }
   finally {
     if (_abort === ctl) {
@@ -691,7 +785,7 @@ async function _fetchProfiles(page, replace, pages = 1) {
   }
 }
 
-window.onPullRefresh = () => _fetchProfiles(1, true);   // keeps filters, starts again at the top
+window.onPullRefresh = async () => { if (!_selectMode) await _fetchProfiles(1, true); };   // keeps filters, starts again at the top
 
 // Instant filter — intercept form submit
 document.getElementById('filter-form').addEventListener('submit', e => {
@@ -868,6 +962,7 @@ _listObserver.observe(document.getElementById('scroll-sentinel'));
     };
     onSwipeX(card, {
       move(dx) {
+        if (_selectMode) return;
         card.style.transform = `translateX(${dx}px)`;
         card.style.transition = 'none';
         if (!overlay) {
@@ -879,7 +974,7 @@ _listObserver.observe(document.getElementById('scroll-sentinel'));
         overlay.textContent = dx > 0 ? '★' : '✕';
       },
       async end(dx) {
-        if (Math.abs(dx) < THRESHOLD) return reset();
+        if (_selectMode || Math.abs(dx) < THRESHOLD) return reset();
         card.style.transition = 'transform 0.2s ease';
         if (dx < 0) {
           await archiveProfile(profileId);       // removes card + "Ongedaan maken"
