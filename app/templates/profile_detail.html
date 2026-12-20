@@ -193,12 +193,13 @@
           <span class="font-mono">{{ profile.phone }}</span>
         </a>
         {% endif %}
-        {% if whatsapp %}
-        <a href="https://wa.me/{{ whatsapp }}" target="_blank"
-           class="flex items-center gap-3 text-sm text-green-400 hover:text-green-300 transition">
+        {% if wa_url %}
+        <div class="flex items-center gap-3 text-sm">
           <span class="text-gray-500 w-5 text-center">💬</span>
-          <span class="font-mono">{{ whatsapp }}</span>
-        </a>
+          <a href="{{ wa_url }}" target="_blank" rel="noopener noreferrer" id="btn-whatsapp"
+             class="bg-green-700 hover:bg-green-600 text-white font-medium rounded-lg px-4 py-2 transition">WhatsApp</a>
+          {% if not whatsapp %}<span class="text-xs text-gray-500">niet bevestigd op de site</span>{% endif %}
+        </div>
         {% endif %}
         {% if profile.location %}
         <div class="flex items-center gap-3 text-sm text-gray-300">

@@ -111,12 +111,9 @@ async def scrape_profile(context: BrowserContext, url: str) -> RawProfileData:
                 }
             """)
             if wa_href:
-                m = re.search(r"wa\.me/(\d+)", wa_href)
+                m = re.search(r"wa\.me/\+?(\d+)", wa_href)   # site writes wa.me/+32…
                 if m:
-                    num = m.group(1)
-                    if num.startswith("32") and len(num) > 10:
-                        num = "0" + num[2:]
-                    data.extra_data["whatsapp"] = num
+                    data.extra_data["whatsapp"] = m.group(1)
         except Exception:
             pass
 

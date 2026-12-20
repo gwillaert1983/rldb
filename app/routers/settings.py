@@ -11,6 +11,7 @@ from app.dependencies import get_db, require_login
 from app.models import AgencyEvent, AgencyPhoto, AgencyProfile, Photo, Profile, ScrapeRun, ScrapeStatus, ScraperSettings
 from app.storage import wipe_bucket
 from app.templates_config import templates
+from app.whatsapp import DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH
 
 router = APIRouter()
 
@@ -116,6 +117,8 @@ def settings_page(
             "wiped": wiped,
             "env_interval": settings.SCRAPE_INTERVAL_MINUTES,
             "agency_default": __import__("app.scheduler", fromlist=["x"]).AGENCY_INTERVAL_MINUTES,
+            "whatsapp_default": DEFAULT_TEMPLATE,
+            "whatsapp_max": MAX_TEMPLATE_LENGTH,
             "scrape_stats": scrape_stats,
             "filter_groups_json": (s.filter_groups or "[]") if s else "[]",
             "distinct_nationalities": sorted(_nats),
@@ -144,6 +147,7 @@ def settings_save(
     window_18_24: str = Form(""),
     filter_groups: str = Form("[]"),
     agency_interval: str = Form(""),
+    whatsapp_template: str = Form(""),
 ):
     if isinstance(user, RedirectResponse):
         return user
@@ -179,6 +183,7 @@ def settings_save(
         new_agency = max(15, new_agency)
     agency_changed = new_agency != s.agency_interval_minutes
     s.agency_interval_minutes = new_agency
+    s.whatsapp_template = whatsapp_template.strip()[:MAX_TEMPLATE_LENGTH] or None
     db.commit()
 
     if agency_changed:   # rescheduling restarts the countdown, so only when it really changed

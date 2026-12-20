@@ -98,6 +98,18 @@
       </div>
     </div>
 
+    <!-- Rechts: WhatsApp -->
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5 space-y-4">
+      <h2 class="text-sm font-medium text-gray-300">WhatsApp-bericht</h2>
+      <div>
+        <label for="whatsapp_template" class="text-xs text-gray-500 mb-1 block">Vooraf ingevulde tekst</label>
+        <textarea id="whatsapp_template" name="whatsapp_template" rows="5" maxlength="{{ whatsapp_max }}"
+          placeholder="{{ whatsapp_default }}"
+          class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-blue-500">{{ s.whatsapp_template if s and s.whatsapp_template else '' }}</textarea>
+        <p class="text-xs text-gray-600 mt-1"><code>{naam}</code> wordt de profielnaam. Leeg = de standaardtekst. In WhatsApp kun je het bericht nog aanpassen voor je verstuurt.</p>
+      </div>
+    </div>
+
   </div>
 
   <!-- Filtergroepen (full-width) -->
