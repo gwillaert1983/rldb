@@ -8,7 +8,8 @@
 #swipe-card { flex: 1; overflow-y: auto; overflow-x: hidden; position: relative; scroll-behavior: smooth; }
 #swipe-card.swiping { overflow-y: hidden; }
 #swipe-photo-area { position: relative; flex-shrink: 0; height: 65vh; height: 65dvh; min-height: 320px; }
-#swipe-photo-area img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#swipe-photo-area { background: #111827; }
+#swipe-photo-area img { width: 100%; height: 100%; object-fit: cover; object-position: center; -webkit-user-drag: none; }
 .swipe-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity 0.1s; }
 #overlay-left  { background: rgba(251,146,60,0.55); }
 #overlay-right { background: rgba(250,204,21,0.55); }
@@ -96,7 +97,8 @@ function showCard(idx) {
   }
   const p = _profiles[idx];
   const card = document.getElementById('swipe-card');
-  card.scrollTo(0, 0);
+  card.scrollTo({ top: 0, behavior: 'instant' });
+  card.style.transition = 'none';   // otherwise the new card flies in from where the last one left
   card.style.transform = '';
   card.style.opacity   = '1';
   card.classList.remove('hidden', 'swiping');
@@ -105,7 +107,7 @@ function showCard(idx) {
   const photo    = document.getElementById('swipe-photo');
   const nophoto  = document.getElementById('swipe-nophoto');
   if (p.photos && p.photos.length > 0) {
-    photo.src = p.photos[0].url;
+    setPhotoSrc(p.photos[0].url);
     photo.classList.remove('hidden');
     nophoto.classList.add('hidden');
   } else {
@@ -126,7 +128,7 @@ function showCard(idx) {
     thumbs.classList.remove('hidden');
     thumbs.classList.add('flex');
     thumbs.innerHTML = p.photos.map((ph, pi) =>
-      `<button onclick="setSwipePhoto('${ph.url}')" class="shrink-0 w-16 h-20 overflow-hidden rounded-lg border-2 ${pi===0?'border-blue-500':'border-transparent hover:border-gray-500'}">
+      `<button onclick="setSwipePhoto(${pi})" class="shrink-0 w-16 h-20 overflow-hidden rounded-lg border-2 ${pi===0?'border-blue-500':'border-transparent hover:border-gray-500'}">
         <img src="${ph.thumb}" class="w-full h-full object-cover">
       </button>`
     ).join('');
@@ -227,10 +229,29 @@ function showCard(idx) {
   details.innerHTML = html || '<p class="text-xs text-gray-600 py-2">Geen extra details beschikbaar.</p>';
 
   resetOverlays();
+  const next = _profiles[idx + 1];
+  if (next && next.photos && next.photos.length) new Image().src = next.photos[0].url;   // ready for the next swipe
 }
 
-window.setSwipePhoto = function(url) {
-  document.getElementById('swipe-photo').src = url;
+// Hide the previous photo until the new one is there. A photo that would lose more than
+// a quarter by filling the area (landscape, or a tall one on iPad) is shown whole.
+function setPhotoSrc(url) {
+  const photo = document.getElementById('swipe-photo'), area = document.getElementById('swipe-photo-area');
+  photo.style.opacity = '0';
+  photo.onload = () => {
+    const a = area.clientWidth / area.clientHeight, p = photo.naturalWidth / photo.naturalHeight;
+    photo.style.objectFit = Math.min(a, p) / Math.max(a, p) < 0.75 ? 'contain' : 'cover';
+    photo.style.opacity = '1';
+  };
+  photo.src = url;
+}
+
+window.setSwipePhoto = function(i) {
+  setPhotoSrc(_profiles[_idx].photos[i].url);
+  [...document.getElementById('swipe-thumbs').children].forEach((b, j) => {
+    b.classList.toggle('border-blue-500', j === i);
+    b.classList.toggle('border-transparent', j !== i);
+  });
 };
 
 function resetOverlays() {
@@ -238,28 +259,32 @@ function resetOverlays() {
   document.getElementById('overlay-right').style.opacity = '0';
 }
 
+let _busy = false;
 async function doAction(type) {
-  if (_idx >= _profiles.length) return;
+  if (_busy || _idx >= _profiles.length) return;
+  if (type === 'skip') { _idx++; showCard(_idx); return; }
+  _busy = true;
   const p = _profiles[_idx];
   const card = document.getElementById('swipe-card');
-  if (type === 'favourite') {
-    card.style.transition = 'transform 0.35s ease, opacity 0.35s ease';
-    card.style.transform  = 'translateX(120%) rotate(12deg)';
-    card.style.opacity    = '0';
-    await fetch('/profile/' + p.id + '/favourite', {
-      method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ set: true }),
-    });
-    setTimeout(() => { _idx++; showCard(_idx); }, 340);
-  } else if (type === 'archive') {
-    card.style.transition = 'transform 0.35s ease, opacity 0.35s ease';
-    card.style.transform  = 'translateX(-120%) rotate(-12deg)';
-    card.style.opacity    = '0';
-    await fetch('/profile/' + p.id + '/archive', { method: 'POST' });
-    setTimeout(() => { _idx++; showCard(_idx); }, 340);
-  } else {
-    _idx++; showCard(_idx);
-  }
+  const side = type === 'favourite' ? 1 : -1;
+  card.style.transition = 'transform 0.35s ease, opacity 0.35s ease';
+  card.style.transform  = `translateX(${side * 120}%) rotate(${side * 12}deg)`;
+  card.style.opacity    = '0';
+  const gone = new Promise(r => setTimeout(r, 340));
+  let ok = false;
+  try {
+    const resp = type === 'favourite'
+      ? await fetch('/profile/' + p.id + '/favourite', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ set: true }),
+        })
+      : await fetch('/profile/' + p.id + '/archive', { method: 'POST' });
+    ok = resp.ok;
+  } catch (e) {}
+  await gone;
+  if (ok) _idx++;                 // not saved: the same card comes back
+  showCard(_idx);
+  _busy = false;
 }
 
 // Swipe detectie op de foto
@@ -267,60 +292,48 @@ async function doAction(type) {
   const area = document.getElementById('swipe-photo-area');
   const card = document.getElementById('swipe-card');
   const THRESHOLD = 80;
-  let sx = 0, sy = 0, dx = 0, active = false;
+  let dx = 0;
+  let ignore = false;   // touch began while the last card was still leaving: not meant for the next one
+  area.addEventListener('touchstart', () => { ignore = _busy; }, { passive: true });
 
-  area.addEventListener('touchstart', e => {
-    sx = e.changedTouches[0].clientX;
-    sy = e.changedTouches[0].clientY;
-    dx = 0; active = false;
+  function drag(x) {
     card.style.transition = 'none';
-  }, { passive: true });
-
-  area.addEventListener('touchmove', e => {
-    dx = e.changedTouches[0].clientX - sx;
-    const dy = e.changedTouches[0].clientY - sy;
-    if (!active && Math.abs(dy) > Math.abs(dx)) return;
-    active = true;
-    card.classList.add('swiping');
-    const rot = dx * 0.04;
-    card.style.transform = `translateX(${dx}px) rotate(${rot}deg)`;
-    const pct = Math.min(Math.abs(dx) / THRESHOLD, 1);
-    document.getElementById(dx > 0 ? 'overlay-right' : 'overlay-left').style.opacity = pct;
-    document.getElementById(dx > 0 ? 'overlay-left' : 'overlay-right').style.opacity = 0;
-  }, { passive: true });
-
-  area.addEventListener('touchend', () => {
-    if (!active) return;
-    active = false;
+    card.style.transform = `translateX(${x}px) rotate(${x * 0.04}deg)`;
+    const pct = Math.min(Math.abs(x) / THRESHOLD, 1);
+    document.getElementById(x > 0 ? 'overlay-right' : 'overlay-left').style.opacity = pct;
+    document.getElementById(x > 0 ? 'overlay-left' : 'overlay-right').style.opacity = 0;
+  }
+  function back() {
     card.classList.remove('swiping');
-    if (Math.abs(dx) >= THRESHOLD) {
-      doAction(dx > 0 ? 'favourite' : 'archive');
-    } else {
-      card.style.transition = 'transform 0.2s ease';
-      card.style.transform  = '';
-      resetOverlays();
-    }
-  }, { passive: true });
+    card.style.transition = 'transform 0.2s ease';
+    card.style.transform  = '';
+    resetOverlays();
+  }
+  onSwipeX(area, {
+    move(x) { if (_busy || ignore) return; card.classList.add('swiping'); drag(x); },
+    end(x) {
+      if (_busy || ignore) return;
+      card.classList.remove('swiping');
+      if (Math.abs(x) >= THRESHOLD) doAction(x > 0 ? 'favourite' : 'archive'); else back();
+    },
+    cancel() { if (!_busy && !ignore) back(); },
+  });
 
   // Muisdrag (desktop)
   let dragging = false, msx = 0;
   area.addEventListener('mousedown', e => {
+    if (_busy) return;
     dragging = true; msx = e.clientX; dx = 0;
-    card.style.transition = 'none';
   });
   document.addEventListener('mousemove', e => {
     if (!dragging) return;
     dx = e.clientX - msx;
-    card.style.transform = `translateX(${dx}px) rotate(${dx*0.04}deg)`;
-    const pct = Math.min(Math.abs(dx) / THRESHOLD, 1);
-    document.getElementById(dx > 0 ? 'overlay-right' : 'overlay-left').style.opacity = pct;
-    document.getElementById(dx > 0 ? 'overlay-left' : 'overlay-right').style.opacity = 0;
+    drag(dx);
   });
   document.addEventListener('mouseup', () => {
     if (!dragging) return;
     dragging = false;
-    if (Math.abs(dx) >= THRESHOLD) doAction(dx > 0 ? 'favourite' : 'archive');
-    else { card.style.transition = 'transform 0.2s ease'; card.style.transform = ''; resetOverlays(); }
+    if (Math.abs(dx) >= THRESHOLD) doAction(dx > 0 ? 'favourite' : 'archive'); else back();
   });
 })();
 

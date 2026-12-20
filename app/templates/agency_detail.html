@@ -22,9 +22,8 @@
     {% for p in person.profiles %}{% for ph in p.photos %}{% set _ = all_photos.append({'full': ph.r2_url, 'site': p.site}) %}{% endfor %}{% endfor %}
 
     {% if all_photos %}
-    <div class="overflow-hidden rounded-xl bg-gray-900 cursor-zoom-in" style="max-height:65vh" onclick="openLightbox(currentIdx)">
-      <img id="main-photo" src="{{ all_photos[0].full }}" alt="" class="w-full h-full object-cover">
-    </div>
+    {% set gallery = all_photos | map(attribute='full') | list %}
+    {% include "_gallery.html" %}
     {% set ns = namespace(idx=0) %}
     {% for p in person.profiles if p.photos %}
     <div>
@@ -144,52 +143,7 @@
   </div>
 </div>
 
-<!-- Lightbox -->
-<div id="lightbox" class="fixed inset-0 bg-black/90 z-50 hidden items-center justify-center" onclick="closeLightbox()">
-  <img id="lightbox-img" src="" alt="" class="max-h-screen max-w-screen-lg object-contain select-none">
-  <button type="button" onclick="event.stopPropagation(); navLightbox(-1)" aria-label="Vorige foto"
-          class="absolute left-4 top-1/2 -translate-y-1/2 text-white text-5xl font-thin leading-none hover:text-gray-300 transition">‹</button>
-  <button type="button" onclick="event.stopPropagation(); navLightbox(1)" aria-label="Volgende foto"
-          class="absolute right-4 top-1/2 -translate-y-1/2 text-white text-5xl font-thin leading-none hover:text-gray-300 transition">›</button>
-  <button type="button" onclick="closeLightbox()" aria-label="Sluiten"
-          class="absolute top-4 right-4 text-white text-2xl hover:text-gray-300 transition">✕</button>
-</div>
-
 <script>
-const photos = {{ all_photos | map(attribute='full') | list | tojson }};
-let currentIdx = 0, lbIdx = 0;
-
-function setPhoto(idx) {
-  currentIdx = idx;
-  document.getElementById('main-photo').src = photos[idx];
-  document.querySelectorAll('[id^="thumb-"]').forEach((el, i) => {
-    el.classList.toggle('border-blue-500', i === idx);
-    el.classList.toggle('border-transparent', i !== idx);
-  });
-}
-function openLightbox(idx) {
-  if (!photos.length) return;
-  lbIdx = idx;
-  document.getElementById('lightbox-img').src = photos[lbIdx];
-  const lb = document.getElementById('lightbox');
-  lb.classList.remove('hidden'); lb.classList.add('flex');
-}
-function closeLightbox() {
-  const lb = document.getElementById('lightbox');
-  lb.classList.add('hidden'); lb.classList.remove('flex');
-}
-function navLightbox(dir) {
-  lbIdx = (lbIdx + dir + photos.length) % photos.length;
-  document.getElementById('lightbox-img').src = photos[lbIdx];
-}
-document.addEventListener('keydown', e => {
-  const open = !document.getElementById('lightbox').classList.contains('hidden');
-  if (!open) return;
-  if (e.key === 'Escape') closeLightbox();
-  if (e.key === 'ArrowLeft') navLightbox(-1);
-  if (e.key === 'ArrowRight') navLightbox(1);
-});
-
 // "Terug" keeps the list's filters when you came from there
 document.getElementById('back-link').addEventListener('click', e => {
   try {

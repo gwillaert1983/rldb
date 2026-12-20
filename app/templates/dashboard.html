@@ -691,6 +691,8 @@ async function _fetchProfiles(page, replace, pages = 1) {
   }
 }
 
+window.onPullRefresh = () => _fetchProfiles(1, true);   // keeps filters, starts again at the top
+
 // Instant filter — intercept form submit
 document.getElementById('filter-form').addEventListener('submit', e => {
   e.preventDefault();
@@ -858,43 +860,37 @@ _listObserver.observe(document.getElementById('scroll-sentinel'));
 (function() {
   const THRESHOLD = 80;
   function setupSwipe(card, profileId) {
-    let sx = 0, sy = 0, dx = 0, active = false, overlay = null;
-    card.addEventListener('touchstart', e => {
-      sx = e.changedTouches[0].clientX; sy = e.changedTouches[0].clientY;
-      dx = 0; active = false;
-    }, { passive: true });
-    card.addEventListener('touchmove', e => {
-      dx = e.changedTouches[0].clientX - sx;
-      const dy = e.changedTouches[0].clientY - sy;
-      if (!active && Math.abs(dy) > Math.abs(dx)) return;
-      active = true;
-      card.style.transform = `translateX(${dx}px)`;
-      card.style.transition = 'none';
-      if (!overlay) {
-        overlay = document.createElement('div');
-        overlay.className = 'absolute inset-0 rounded-xl flex items-center justify-center text-2xl pointer-events-none z-20';
-        card.appendChild(overlay);
-      }
-      overlay.style.background = dx > 0 ? 'rgba(250,204,21,0.3)' : 'rgba(251,146,60,0.3)';
-      overlay.textContent = dx > 0 ? '★' : '✕';
-    }, { passive: true });
-    card.addEventListener('touchend', async () => {
-      if (!active) return;
-      active = false;
+    let overlay = null;
+    const reset = () => {
       card.style.transition = 'transform 0.2s ease';
-      const reset = () => {
-        card.style.transform = '';
-        if (overlay) { overlay.remove(); overlay = null; }
-      };
-      if (Math.abs(dx) < THRESHOLD) { reset(); return; }
-      if (dx < 0) {
-        await archiveProfile(profileId);       // removes card + "Ongedaan maken"
-      } else {
-        const btn = card.querySelector('[data-fav-btn]');
-        await toggleFav(profileId, !!btn && btn.dataset.fav === '1');
-      }
-      reset();  // if the card stayed (or comes back via undo) it must be in place
-    }, { passive: true });
+      card.style.transform = '';
+      if (overlay) { overlay.remove(); overlay = null; }
+    };
+    onSwipeX(card, {
+      move(dx) {
+        card.style.transform = `translateX(${dx}px)`;
+        card.style.transition = 'none';
+        if (!overlay) {
+          overlay = document.createElement('div');
+          overlay.className = 'absolute inset-0 rounded-xl flex items-center justify-center text-2xl pointer-events-none z-20';
+          card.appendChild(overlay);
+        }
+        overlay.style.background = dx > 0 ? 'rgba(250,204,21,0.3)' : 'rgba(251,146,60,0.3)';
+        overlay.textContent = dx > 0 ? '★' : '✕';
+      },
+      async end(dx) {
+        if (Math.abs(dx) < THRESHOLD) return reset();
+        card.style.transition = 'transform 0.2s ease';
+        if (dx < 0) {
+          await archiveProfile(profileId);       // removes card + "Ongedaan maken"
+        } else {
+          const btn = card.querySelector('[data-fav-btn]');
+          await toggleFav(profileId, !!btn && btn.dataset.fav === '1');
+        }
+        reset();  // if the card stayed (or comes back via undo) it must be in place
+      },
+      cancel: reset,
+    });
   }
   function initSwipes() {
     document.querySelectorAll('#view-grid [data-card]').forEach(card => {

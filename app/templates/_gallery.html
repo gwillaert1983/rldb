@@ -1,0 +1,103 @@
+{# Photo viewer for detail pages: main photo + full-screen view, both native scroll-snap
+   strips (finger-following, always centred, no jumping height).
+   Expects `gallery` = list of full-size URLs. Thumbnails stay in the page itself:
+   id="thumb-<i>" + onclick="setPhoto(i)". #}
+<style>
+  .gal { display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .gal::-webkit-scrollbar { display: none; }
+  .gal > div { flex: 0 0 100%; min-width: 0; height: 100%; scroll-snap-align: center; scroll-snap-stop: always; }
+  .gal img { width: 100%; height: 100%; object-fit: contain; object-position: center; user-select: none; -webkit-user-drag: none; }
+  #main-gal { height: 65vh; height: 65dvh; }
+  #lightbox-gal { position: absolute; inset: 0; touch-action: pan-x pinch-zoom; }
+</style>
+<div class="relative">
+  <div id="main-gal" class="gal rounded-xl bg-gray-900 cursor-zoom-in" tabindex="0" aria-label="Foto's">
+    {% for url in gallery %}<div><img data-src="{{ url }}" alt="Foto {{ loop.index }}" decoding="async" draggable="false"></div>{% endfor %}
+  </div>
+  {% if gallery|length > 1 %}<span id="gal-count" class="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/60 text-white text-xs tabular-nums pointer-events-none"></span>{% endif %}
+</div>
+
+<div id="lightbox" class="fixed inset-0 bg-black z-[70] hidden" role="dialog" aria-modal="true" aria-label="Foto op volledig scherm">
+  <div id="lightbox-gal" class="gal">
+    {% for url in gallery %}<div><img data-src="{{ url }}" alt="Foto {{ loop.index }}" decoding="async" draggable="false"></div>{% endfor %}
+  </div>
+  {% if gallery|length > 1 %}
+  <button type="button" onclick="navLightbox(-1)" aria-label="Vorige foto" class="hidden md:flex absolute left-2 top-1/2 -translate-y-1/2 w-12 h-16 items-center justify-center text-white text-5xl font-thin leading-none hover:text-gray-300">‹</button>
+  <button type="button" onclick="navLightbox(1)" aria-label="Volgende foto" class="hidden md:flex absolute right-2 top-1/2 -translate-y-1/2 w-12 h-16 items-center justify-center text-white text-5xl font-thin leading-none hover:text-gray-300">›</button>
+  {% endif %}
+  <span id="lightbox-count" class="absolute left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/60 text-white text-sm tabular-nums pointer-events-none" style="top: calc(env(safe-area-inset-top) + .75rem)"></span>
+  <button type="button" onclick="closeLightbox()" aria-label="Sluiten" class="absolute right-2 w-11 h-11 flex items-center justify-center rounded-full bg-black/60 text-white text-xl" style="top: calc(env(safe-area-inset-top) + .25rem)">✕</button>
+</div>
+
+<script>
+let currentIdx = 0;
+(function () {
+  const main = document.getElementById('main-gal'), box = document.getElementById('lightbox'), full = document.getElementById('lightbox-gal');
+  const n = main.children.length;
+  document.body.appendChild(box);                 // outside the scrolling <main>: always over the whole screen
+
+  const isOpen = () => !box.classList.contains('hidden');
+  // Only the visible photo and its neighbours are downloaded
+  function load(strip, idx) {
+    for (const i of [idx, idx + 1, idx - 1]) {
+      const img = strip.children[i] && strip.children[i].firstElementChild;
+      if (img && !img.src) img.src = img.dataset.src;
+    }
+  }
+  function show(idx) {
+    currentIdx = idx;
+    load(main, idx);
+    if (isOpen()) load(full, idx);
+    document.querySelectorAll('[id^="thumb-"]').forEach((el, i) => {
+      el.classList.toggle('border-blue-500', i === idx);
+      el.classList.toggle('border-transparent', i !== idx);
+      if (i === idx) {                            // scroll only the thumbnail strip, not the page
+        const strip = el.parentElement;
+        strip.scrollLeft = el.offsetLeft - strip.offsetLeft - (strip.clientWidth - el.offsetWidth) / 2;
+      }
+    });
+    for (const id of ['gal-count', 'lightbox-count']) {
+      const c = document.getElementById(id);
+      if (c) c.textContent = (idx + 1) + ' / ' + n;
+    }
+  }
+  const go = (strip, idx) => { strip.scrollTo({ left: idx * strip.clientWidth, behavior: 'instant' }); };
+  function follow(strip, active) {
+    strip.addEventListener('scroll', () => {
+      if (!active() || !strip.clientWidth) return;
+      const idx = Math.max(0, Math.min(n - 1, Math.round(strip.scrollLeft / strip.clientWidth)));
+      if (idx !== currentIdx) show(idx);
+    }, { passive: true });
+  }
+  follow(main, () => !isOpen());
+  follow(full, isOpen);
+  // Rotating the phone changes the slide width: stay on the same photo
+  new ResizeObserver(() => { go(main, currentIdx); if (isOpen()) go(full, currentIdx); }).observe(main);
+  window.addEventListener('resize', () => { if (isOpen()) go(full, currentIdx); });
+
+  window.setPhoto = idx => { show(idx); go(main, idx); };
+  window.openLightbox = idx => { box.classList.remove('hidden'); show(idx); go(full, idx); };
+  window.closeLightbox = () => { box.classList.add('hidden'); go(main, currentIdx); };
+  window.navLightbox = dir => { const i = (currentIdx + dir + n) % n; show(i); go(full, i); };
+
+  main.addEventListener('click', () => openLightbox(currentIdx));
+  full.addEventListener('click', closeLightbox);
+  // Swipe down closes. Not while pinching or zoomed in: then the finger pans the photo.
+  let sx = 0, sy = 0, single = false;
+  full.addEventListener('touchstart', e => {
+    single = e.touches.length === 1 && !(window.visualViewport && visualViewport.scale > 1.05);
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+  }, { passive: true });
+  full.addEventListener('touchend', e => {
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    if (single && dy > 80 && dy > 2 * Math.abs(dx)) closeLightbox();
+  }, { passive: true });
+  document.addEventListener('keydown', e => {
+    if (!isOpen()) return;
+    if (e.key === 'Escape') closeLightbox();
+    if (e.key === 'ArrowLeft') navLightbox(-1);
+    if (e.key === 'ArrowRight') navLightbox(1);
+  });
+  show(0);
+})();
+</script>

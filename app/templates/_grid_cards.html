@@ -49,7 +49,7 @@
           aria-label="{{ 'Verwijder uit favorieten' if profile.is_favourite else 'Toevoegen aan favorieten' }}">★</button>
   <button type="button" onclick="archiveProfile('{{ profile.id }}')"
           class="absolute top-1 right-1 z-10 w-7 h-7 flex items-center justify-center rounded-full bg-black/60 text-xs leading-none transition
-                 text-gray-400 opacity-60 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 hover:text-orange-400"
+                 text-gray-400 opacity-60 hover-reveal hover:text-orange-400"
           title="Archiveren" aria-label="Archiveer {{ name }}">✕</button>
   {% endif %}
 </div>

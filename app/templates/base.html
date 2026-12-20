@@ -9,9 +9,11 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="RLDB">
   <title>{% block title %}RLDB{% endblock %}</title>
+  {% include "_icons.html" %}
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
+      future: { hoverOnlyWhenSupported: true },  // no sticky hover (zoomed photos) after a tap
       theme: {
         extend: {
           colors: {
@@ -55,9 +57,44 @@
     @media (prefers-reduced-motion: reduce) {
       #more-sheet .sheet-panel, #more-sheet .sheet-backdrop, .nav-pill { transition: none; }
     }
+    /* Buttons that only appear on hover: always visible where hovering is impossible */
+    @media (hover: hover) {
+      .hover-reveal { opacity: 0; }
+      .group:hover .hover-reveal, .hover-reveal:focus-visible { opacity: 1; }
+    }
+    /* Pull to refresh */
+    #ptr { position: fixed; left: 50%; z-index: 40; width: 2.5rem; height: 2.5rem; margin-left: -1.25rem; border-radius: 999px; opacity: 0; pointer-events: none; }
+    #ptr.busy svg { animation: ptr-spin .8s linear infinite; }
+    @keyframes ptr-spin { to { transform: rotate(360deg); } }
     .tap { -webkit-tap-highlight-color: transparent; }
   </style>
   {% block head %}{% endblock %}
+  <script>
+  // One-finger horizontal swipe. Locks to a direction first, so a slanted scroll never
+  // counts as a swipe; the browser keeps vertical scrolling (touch-action: pan-y).
+  function onSwipeX(el, { move, end, cancel }) {
+    let sx = 0, sy = 0, dx = 0, state = 'idle';   // idle | pending | swipe
+    el.style.touchAction = 'pan-y';
+    const stop = () => { if (state === 'swipe') cancel(); state = 'idle'; };
+    el.addEventListener('touchstart', e => {
+      if (e.touches.length > 1) return stop();
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; state = 'pending';
+    }, { passive: true });
+    el.addEventListener('touchmove', e => {
+      if (state === 'idle') return;
+      dx = e.touches[0].clientX - sx;
+      const dy = e.touches[0].clientY - sy;
+      if (state === 'pending') {
+        if (Math.hypot(dx, dy) < 12) return;
+        state = Math.abs(dx) > 1.5 * Math.abs(dy) ? 'swipe' : 'idle';
+        if (state === 'idle') return;
+      }
+      move(dx);
+    }, { passive: true });
+    el.addEventListener('touchend', () => { const was = state; state = 'idle'; if (was === 'swipe') end(dx); }, { passive: true });
+    el.addEventListener('touchcancel', stop, { passive: true });
+  }
+  </script>
 </head>
 <body class="bg-gray-950 flex flex-col overflow-hidden">
 
@@ -122,7 +159,7 @@
 
   <!-- ═════════════ DESKTOP: top bar ═════════════ -->
   <nav class="dev-desktop bg-gray-900 border-b border-gray-800 px-5 items-center shrink-0 h-11" aria-label="Hoofdmenu">
-    <a href="/" class="font-bold text-white tracking-tight text-sm mr-5">RLDB</a>
+    <a href="/" class="flex items-center gap-2 font-bold text-white tracking-tight text-sm mr-5"><img src="/static/icon.svg?v=1" alt="" class="w-6 h-6">RLDB</a>
 
     <div class="relative" id="nav-profielen">
       <button type="button" aria-haspopup="true" aria-expanded="false"
@@ -178,7 +215,7 @@
     {% if back_to %}
     <a href="{{ back_to }}" {% if not is.instellingen %}data-back{% endif %} class="tap w-10 h-10 -ml-0.5 flex items-center justify-center rounded-full text-gray-300 active:bg-gray-800" aria-label="Terug">{{ ic('back', 'w-6 h-6') }}</a>
     {% else %}
-    <span class="w-10 h-10 flex items-center justify-center text-[11px] font-bold tracking-tight text-gray-500">RLDB</span>
+    <span class="w-10 h-10 flex items-center justify-center"><img src="/static/icon.svg?v=1" alt="" class="w-7 h-7"></span>
     {% endif %}
     <h1 class="flex-1 min-w-0 truncate text-[15px] font-semibold text-white">{{ app_title }}</h1>
     <a href="/status" data-scraper-dot class="hidden tap items-center gap-1.5 px-2.5 h-8 rounded-full bg-green-500/10 text-green-300 text-xs mr-1" aria-label="Scraper is bezig">
@@ -192,7 +229,7 @@
     <nav class="dev-tablet w-[88px] shrink-0 flex-col items-stretch bg-gray-900 border-r border-gray-800 overflow-y-auto"
          style="padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); padding-left: env(safe-area-inset-left);"
          aria-label="Hoofdmenu">
-      <a href="/" class="h-12 flex items-center justify-center text-xs font-bold tracking-tight text-white shrink-0">RLDB</a>
+      <a href="/" class="h-12 flex items-center justify-center shrink-0"><img src="/static/icon.svg?v=1" alt="RLDB" class="w-8 h-8"></a>
       {% for group in groups %}
       {% if not loop.first %}<div class="mx-4 my-1.5 border-t border-gray-800"></div>{% endif %}
       {% for key, href, label, icon in group %}
@@ -336,6 +373,74 @@
       }
     } catch (_) {}
   }));
+
+  // Pull to refresh. <main> scrolls instead of the window, so the browser's own gesture
+  // never fires. A page can set window.onPullRefresh (async) to refresh in place.
+  (function () {
+    const main = document.getElementById('app-main'), TRIGGER = 64;
+    if (!('ontouchstart' in window) || /^\/(swipe$|settings\/)/.test(location.pathname)) return;
+    const ptr = document.createElement('div');
+    ptr.id = 'ptr';
+    ptr.setAttribute('role', 'status');
+    ptr.className = 'bg-gray-800 text-blue-300 shadow-lg flex items-center justify-center';
+    ptr.innerHTML = '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 11-2.5-5.8M20 3.5v4.2h-4.2"/></svg><span class="sr-only"></span>';
+    document.body.appendChild(ptr);
+    const icon = ptr.querySelector('svg'), label = ptr.querySelector('span');
+
+    let edited = false;   // typed text would be lost by a reload
+    main.addEventListener('input', () => { edited = true; });
+
+    let sx = 0, sy = 0, pull = 0, state = 'idle';   // idle | pending | pull | busy
+    function draw(px) {
+      pull = px;
+      ptr.style.top = main.getBoundingClientRect().top + 'px';
+      ptr.style.transform = `translateY(${px - 44}px)`;
+      ptr.style.opacity = Math.min(px / 40, 1);
+      icon.style.transform = state === 'busy' ? '' : `rotate(${px * 4}deg)`;
+    }
+    function hide() {
+      state = 'idle';
+      ptr.classList.remove('busy'); label.textContent = '';
+      ptr.style.transition = 'transform .2s, opacity .2s';
+      draw(0);
+    }
+    // Inside something that is scrolled itself, or in a pop-up?
+    function blocked(el) {
+      for (; el && el !== main; el = el.parentElement) {
+        if (el.scrollTop > 0 || getComputedStyle(el).position === 'fixed') return true;
+      }
+      return false;
+    }
+    main.addEventListener('touchstart', e => {
+      if (state === 'busy') return;
+      if (state === 'pull') hide();
+      state = 'idle';
+      if (e.touches.length !== 1 || main.scrollTop > 0 || (edited && !window.onPullRefresh) || blocked(e.target)) return;
+      if (e.target.closest('input[type=range], textarea, select')) return;
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY; state = 'pending';
+    }, { passive: true });
+    main.addEventListener('touchmove', e => {
+      if (state !== 'pending' && state !== 'pull') return;
+      const dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
+      if (state === 'pending') {
+        if (Math.hypot(dx, dy) < 8) return;
+        if (dy <= 0 || Math.abs(dx) > dy || main.scrollTop > 0) { state = 'idle'; return; }
+        state = 'pull'; ptr.style.transition = 'none';
+      }
+      if (e.cancelable) e.preventDefault();
+      draw(Math.min(Math.max(dy, 0) * 0.5, 96));
+    }, { passive: false });
+    main.addEventListener('touchend', async () => {
+      if (state !== 'pull') { if (state === 'pending') state = 'idle'; return; }
+      if (pull < TRIGGER) return hide();
+      state = 'busy';
+      ptr.style.transition = 'transform .2s'; draw(TRIGGER);
+      ptr.classList.add('busy'); label.textContent = 'Vernieuwen';
+      if (!window.onPullRefresh) return location.reload();
+      try { await window.onPullRefresh(); } finally { hide(); }
+    }, { passive: true });
+    main.addEventListener('touchcancel', () => { if (state !== 'busy') hide(); }, { passive: true });
+  })();
 
   // Scraper-indicator (all layouts)
   (function () {

@@ -22,15 +22,8 @@
   <!-- Foto's (2/5) -->
   <div class="lg:col-span-2">
     {% if profile.photos %}
-    <!-- Hoofdfoto -->
-    <div id="main-photo-wrap" class="overflow-hidden rounded-xl bg-gray-900 cursor-zoom-in"
-         style="max-height:65vh"
-         onclick="openLightbox(currentIdx)">
-      <img id="main-photo"
-           src="{{ profile.photos[0].r2_url }}"
-           alt="{{ profile.display_name or profile.username }}"
-           class="w-full h-full object-cover transition duration-300">
-    </div>
+    {% set gallery = profile.photos | map(attribute='r2_url') | list %}
+    {% include "_gallery.html" %}
 
     <!-- Thumbnails -->
     {% if profile.photos|length > 1 %}
@@ -49,105 +42,8 @@
     </div>
     {% endif %}
 
-    <p class="text-gray-600 text-xs mt-2">{{ profile.photos|length }} foto{{ 's' if profile.photos|length != 1 else '' }} — klik voor volledig formaat</p>
+    <p class="text-gray-600 text-xs mt-2">{{ profile.photos|length }} foto{{ "'s" if profile.photos|length != 1 else '' }} — tik voor volledig scherm</p>
 
-    <!-- Lightbox -->
-    <div id="lightbox"
-         class="fixed inset-0 bg-black/90 z-50 hidden items-center justify-center"
-         onclick="closeLightbox()">
-      <img id="lightbox-img" src="" alt="" class="max-h-screen max-w-screen-lg object-contain select-none">
-      <button onclick="event.stopPropagation(); navLightbox(-1)"
-              class="absolute left-4 top-1/2 -translate-y-1/2 text-white text-5xl font-thin leading-none hover:text-gray-300 transition">‹</button>
-      <button onclick="event.stopPropagation(); navLightbox(1)"
-              class="absolute right-4 top-1/2 -translate-y-1/2 text-white text-5xl font-thin leading-none hover:text-gray-300 transition">›</button>
-      <button onclick="closeLightbox()"
-              class="absolute top-4 right-4 text-white text-2xl hover:text-gray-300 transition">✕</button>
-    </div>
-
-    <script>
-    const photos = [
-      {% for photo in profile.photos %}
-      { full: "{{ photo.r2_url }}", thumb: "{{ photo.thumbnail_r2_url or photo.r2_url }}" }{{ ',' if not loop.last }}
-      {% endfor %}
-    ];
-    let currentIdx = 0;
-    let lbIdx = 0;
-
-    function setPhoto(idx) {
-      currentIdx = idx;
-      document.getElementById('main-photo').src = photos[idx].full;
-      document.querySelectorAll('[id^="thumb-"]').forEach((el, i) => {
-        el.classList.toggle('border-blue-500', i === idx);
-        el.classList.toggle('border-transparent', i !== idx);
-        el.classList.toggle('hover:border-gray-500', i !== idx);
-      });
-    }
-
-    function openLightbox(idx) {
-      lbIdx = idx;
-      const lb = document.getElementById('lightbox');
-      document.getElementById('lightbox-img').src = photos[lbIdx].full;
-      lb.classList.remove('hidden');
-      lb.classList.add('flex');
-    }
-
-    function closeLightbox() {
-      const lb = document.getElementById('lightbox');
-      lb.classList.add('hidden');
-      lb.classList.remove('flex');
-    }
-
-    function navLightbox(dir) {
-      lbIdx = (lbIdx + dir + photos.length) % photos.length;
-      document.getElementById('lightbox-img').src = photos[lbIdx].full;
-    }
-
-    document.addEventListener('keydown', e => {
-      const lb = document.getElementById('lightbox');
-      if (!lb.classList.contains('hidden')) {
-        if (e.key === 'Escape') closeLightbox();
-        if (e.key === 'ArrowLeft') navLightbox(-1);
-        if (e.key === 'ArrowRight') navLightbox(1);
-      }
-    });
-
-    (function() {
-      const wrap = document.getElementById('main-photo-wrap');
-      if (!wrap) return;
-      let sx = 0, sy = 0;
-      wrap.addEventListener('touchstart', e => {
-        sx = e.changedTouches[0].clientX;
-        sy = e.changedTouches[0].clientY;
-      }, { passive: true });
-      wrap.addEventListener('touchend', e => {
-        const dx = e.changedTouches[0].clientX - sx;
-        const dy = e.changedTouches[0].clientY - sy;
-        if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy)) return;
-        setPhoto(dx < 0
-          ? (currentIdx + 1) % photos.length
-          : (currentIdx - 1 + photos.length) % photos.length);
-      }, { passive: true });
-    })();
-
-    (function() {
-      const lb = document.getElementById('lightbox');
-      if (!lb) return;
-      let sx = 0, sy = 0;
-      lb.addEventListener('touchstart', e => {
-        sx = e.changedTouches[0].clientX;
-        sy = e.changedTouches[0].clientY;
-      }, { passive: true });
-      lb.addEventListener('touchend', e => {
-        const dx = e.changedTouches[0].clientX - sx;
-        const dy = e.changedTouches[0].clientY - sy;
-        if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) >= 40) {
-          navLightbox(dx < 0 ? 1 : -1);
-        } else if (Math.abs(dy) >= 40) {
-          closeLightbox();
-        }
-      }, { passive: true });
-    })();
-    </script>
 
     {% else %}
     <div class="rounded-xl bg-gray-900 border border-gray-800 p-16 text-center text-gray-600">
@@ -417,7 +313,7 @@
               {% endif %}
             </div>
             <button onclick="deleteVisit({{ visit.id }})"
-                    class="shrink-0 text-gray-700 hover:text-red-400 transition opacity-0 group-hover:opacity-100"
+                    class="shrink-0 text-gray-700 hover:text-red-400 transition hover-reveal p-1 -m-1"
                     title="Verwijder dit bezoek">✕</button>
           </div>
           {% endfor %}
