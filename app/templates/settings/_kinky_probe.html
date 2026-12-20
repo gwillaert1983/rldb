@@ -1,0 +1,29 @@
+<div class="mt-10 pt-8 border-t border-gray-800 max-w-2xl">
+  <h2 class="text-sm font-medium text-gray-300 mb-1">Proef kinky.nl</h2>
+  <p class="text-gray-500 text-xs mb-4">Opent vanaf deze server één regiopagina (Antwerpen) en de eerste advertentie in de gewone scraper-browser. Kijkt of Cloudflare die doorlaat. Bewaart niets; duurt tot ± 1 minuut.</p>
+  <button type="button" id="kinky-probe-btn"
+    class="bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 px-5 py-2 rounded-lg text-sm font-medium transition">
+    Proef starten
+  </button>
+  <p id="kinky-probe-msg" class="text-xs text-gray-400 mt-3"></p>
+  <pre id="kinky-probe-out" class="hidden mt-2 text-xs text-gray-400 bg-gray-950 border border-gray-800 rounded-lg p-3 overflow-x-auto"></pre>
+</div>
+<script>
+document.getElementById('kinky-probe-btn').addEventListener('click', async (e) => {
+  const btn = e.currentTarget, msg = document.getElementById('kinky-probe-msg'), out = document.getElementById('kinky-probe-out');
+  btn.disabled = true;
+  msg.textContent = 'Bezig… (tot ± 1 minuut)';
+  out.classList.add('hidden');
+  try {
+    const resp = await fetch('/kinky/probe', { method: 'POST' });
+    const d = await resp.json();
+    msg.textContent = d.conclusion || ('HTTP ' + resp.status);
+    out.textContent = JSON.stringify(d, null, 2);
+    out.classList.remove('hidden');
+  } catch (err) {
+    msg.textContent = 'Proef mislukt: ' + err;
+  } finally {
+    btn.disabled = false;
+  }
+});
+</script>

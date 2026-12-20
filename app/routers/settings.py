@@ -1,9 +1,11 @@
+import asyncio
 import json as _json
 import logging
 import math
+import threading
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -290,3 +292,23 @@ def settings_wipe(
     db.commit()
 
     return RedirectResponse("/settings/beheer?wiped=1", status_code=303)
+
+
+# ── kinky.nl proef: laat Cloudflare de scraper door vanaf deze server? ──
+# Sync def → draait in FastAPI's threadpool; asyncio.run start er een eigen loop.
+_kinky_probe_lock = threading.Lock()
+
+
+@router.post("/kinky/probe")
+def kinky_probe(user=Depends(require_login)):
+    if isinstance(user, RedirectResponse):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    if not _kinky_probe_lock.acquire(blocking=False):
+        return JSONResponse({"conclusion": "Er loopt al een proef."}, status_code=409)
+    try:
+        from app.scraper.kinky_probe import probe
+        return JSONResponse(asyncio.run(probe()))
+    except Exception as e:
+        return JSONResponse({"conclusion": f"Proef mislukt: {type(e).__name__}: {e}"}, status_code=500)
+    finally:
+        _kinky_probe_lock.release()
