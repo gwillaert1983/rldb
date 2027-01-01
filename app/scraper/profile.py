@@ -5,10 +5,13 @@ from dataclasses import dataclass, field
 from playwright.async_api import BrowserContext
 
 from app.scraper.browser import handle_age_gate
+from app.scraper.photos import photo_key
 
 logger = logging.getLogger(__name__)
 
-PHOTO_HOSTS = ("//a.rl.be/", "//photos.redlights.nl/")
+# Any (sub)domain of the site itself. The photo host moves now and then: a.rl.be /
+# photos.redlights.nl → cdn.redlights.be / cdn.redlights.nl on 2027-01-01.
+PHOTO_URL = re.compile(r"^(?:https?:)?//(?:[a-z0-9-]+\.)*(?:rl\.be|redlights\.be|redlights\.nl)/photos/", re.I)
 
 LABEL_MAP = {
     "Geslacht": "gender",
@@ -164,10 +167,13 @@ async def _extract_photo_urls(page) -> list[str]:
     seen: set[str] = set()
     urls: list[str] = []
     for href in hrefs:
-        if href and any(h in href for h in PHOTO_HOSTS) and "/photos/" in href and href not in seen:
-            seen.add(href)
-            urls.append(href)
-    if not urls:
+        if PHOTO_URL.match(href) and photo_key(href) not in seen:
+            seen.add(photo_key(href))
+            urls.append("https:" + href if href.startswith("//") else href)
+    if not urls and any(hrefs):
+        # Gallery present but nothing accepted: the site probably changed its photo host again
+        logger.warning("Fotolinks genegeerd op %s (onbekende host?), bv. %s", page.url, next(h for h in hrefs if h))
+    elif not urls:
         logger.info("Geen foto's gevonden op %s", page.url)
     return urls
 

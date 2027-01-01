@@ -8,7 +8,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.models import Advertisement, AgencyEvent, AgencyPhoto, AgencyProfile, Photo, Profile, ScrapeRun
-from app.scraper.photos import download_and_upload_photo
+from app.scraper.photos import download_and_upload_photo, photo_key
 from app.scraper.profile import RawProfileData
 
 logger = logging.getLogger(__name__)
@@ -57,10 +57,10 @@ async def upsert_profile(db: Session, data: RawProfileData, run: ScrapeRun) -> t
     # need, release the connection (commit; NullPool closes it), download, and
     # only then write everything in one short transaction.
     profile_id = str(uuid.uuid4()) if is_new else profile.id
-    existing_urls = set() if is_new else {p.source_url for p in profile.photos}
-    next_position = len(existing_urls)
+    existing = set() if is_new else {photo_key(p.source_url) for p in profile.photos}
+    next_position = len(existing)
     # Limit new downloads per run to keep runs bounded
-    new_photo_urls = [u for u in data.photo_urls if u not in existing_urls][:20]
+    new_photo_urls = [u for u in data.photo_urls if photo_key(u) not in existing][:20]
     db.commit()
 
     downloaded = await _download_new_photos(profile_id, new_photo_urls)
@@ -160,10 +160,10 @@ async def add_missing_photos(
     no DB connection is held while downloading (Turso stream expiry).
     """
     existing = {
-        row[0] for row in db.query(Photo.source_url).filter(Photo.profile_id == profile_id).all()
+        photo_key(row[0]) for row in db.query(Photo.source_url).filter(Photo.profile_id == profile_id).all()
     }
     next_position = len(existing)
-    new_urls = [u for u in photo_urls if u not in existing][:limit]
+    new_urls = [u for u in photo_urls if photo_key(u) not in existing][:limit]
     db.commit()
     if not new_urls:
         return 0

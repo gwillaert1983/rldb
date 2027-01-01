@@ -21,9 +21,23 @@ MIME_TO_EXT = {
     "image/avif": ".avif",
 }
 
-# Site photo URLs look like https://a.rl.be/photos/<w>/<h>/<mode>/<id>/<name>.avif;
+# Site photo URLs look like https://cdn.redlights.be/photos/<w>/<h>/<mode>/<id>/<name>.jpg;
 # the site serves any size, so use its own 512x800 rendition as our thumbnail.
 _SIZED_URL = re.compile(r"(/photos/)\d+/\d+/[a-z]+/")
+
+
+_PHOTO_ID = re.compile(r"/photos/\d+/\d+/[a-z]+/(\d+/[^/?#]+)\.[a-z0-9]+(?:[?#]|$)", re.I)
+
+
+def photo_key(url: str) -> str:
+    """Identity of a photo: '<id>/<name>', regardless of host, size and extension.
+
+    The site switches hosts and formats (a.rl.be/….avif → cdn.redlights.be/….jpg);
+    comparing full URLs would download every known photo again. Other URLs
+    (agency sites) are their own key.
+    """
+    m = _PHOTO_ID.search(url)
+    return m.group(1) if m else url
 
 
 def _site_thumb_url(url: str) -> str | None:
